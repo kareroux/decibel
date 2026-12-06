@@ -1,0 +1,97 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #000;
+  overflow: hidden;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: #e8e4da;
+  user-select: none;
+}
+
+#view {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  image-rendering: pixelated;
+  display: block;
+}
+
+/* camcorder frame */
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+}
+.corner {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  border: 2px solid rgba(232, 228, 218, 0.7);
+}
+.tl { top: 28px; left: 28px; border-right: 0; border-bottom: 0; }
+.tr { top: 28px; right: 28px; border-left: 0; border-bottom: 0; }
+.bl { bottom: 28px; left: 28px; border-right: 0; border-top: 0; }
+.br { bottom: 28px; right: 28px; border-left: 0; border-top: 0; }
+
+#rec {
+  position: absolute;
+  top: 40px;
+  right: 76px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#rec .dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #d8261f;
+  animation: blink 1s steps(1) infinite;
+}
+@keyframes blink { 50% { opacity: 0; } }
+
+#clock { position: absolute; bottom: 40px; left: 76px; }
+#keys  { position: absolute; bottom: 40px; right: 76px; }
+
+/* debug map, toggled with M */
+#map {
+  position: fixed;
+  top: 76px;
+  left: 76px;
+  width: 180px;
+  height: 180px;
+  opacity: 0.85;
+  display: none;
+  image-rendering: pixelated;
+}
+#map.on { display: block; }
+
+/* overlays */
+#start, #end {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: rgba(0, 0, 0, 0.82);
+  cursor: pointer;
+}
+#start[hidden], #end[hidden] { display: none; }
+h1 {
+  margin: 0;
+  font-size: 40px;
+  font-weight: 600;
+  letter-spacing: 0.3em;
+}
+.prompt {
+  margin: 0;
+  font-size: 13px;
+  letter-spacing: 0.3em;
+  opacity: 0.6;
+  animation: blink 1.4s steps(1) infinite;
+}

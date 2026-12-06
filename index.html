@@ -4,15 +4,34 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>데시벨 레이더</title>
-<style>
-  html,body{margin:0;height:100%;background:#05070a;color:#7fffd4;font-family:ui-monospace,Menlo,monospace}
-  body{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px}
-  h1{font-size:28px;letter-spacing:.2em;margin:0}
-  p{opacity:.6;margin:0}
-</style>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+</script>
 </head>
 <body>
-  <h1>데시벨 레이더</h1>
-  <p>prototype coming soon</p>
+  <canvas id="view"></canvas>
+
+  <div id="hud">
+    <div class="corner tl"></div><div class="corner tr"></div>
+    <div class="corner bl"></div><div class="corner br"></div>
+    <div id="rec"><span class="dot"></span>REC</div>
+    <div id="clock">00:00:00</div>
+    <div id="keys">KEY 0/3</div>
+  </div>
+
+  <canvas id="map" width="240" height="240"></canvas>
+
+  <div id="start">
+    <h1>데시벨 레이더</h1>
+    <p class="prompt">CLICK TO START</p>
+  </div>
+
+  <div id="end" hidden>
+    <h1 id="end-title">ESCAPED</h1>
+    <p class="prompt">CLICK TO PLAY AGAIN</p>
+  </div>
+
+  <script type="module" src="game.js"></script>
 </body>
 </html>
