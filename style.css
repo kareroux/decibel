@@ -56,13 +56,30 @@ html, body {
 #clock { position: absolute; bottom: 40px; left: 76px; }
 #keys  { position: absolute; bottom: 40px; right: 76px; }
 
+/* closeness: the frame closes in as the monster nears */
+#dark {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse 60% 70% at 50% 50%, rgba(0,0,0,0.15) 0%, rgba(0,0,0,0.25) 30%, rgba(0,0,0,0.85) 75%, #000 100%);
+}
+
+/* camcorder audio meter */
+#audio { position: absolute; top: 40px; left: 76px; display: flex; align-items: center; gap: 10px; }
+#meter { display: flex; gap: 3px; }
+#meter i { width: 6px; height: 11px; background: rgba(232, 228, 218, 0.14); }
+#meter i.lo  { background: rgba(232, 228, 218, 0.75); }
+#meter i.mid { background: #e0a526; }
+#meter i.hi  { background: #d8261f; }
+
 /* debug map, toggled with M */
 #map {
   position: fixed;
   top: 76px;
   left: 76px;
-  width: 180px;
-  height: 180px;
+  width: 246px;
+  height: 246px;
   opacity: 0.85;
   display: none;
   image-rendering: pixelated;

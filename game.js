@@ -1,26 +1,9 @@
 import * as THREE from 'three';
+import { makeLevel, W, H } from './maze.js';
 
 // ---------- map ----------
-// # wall   . floor   S start   K key   E exit
-// 16x16 outer = the panel; the maze itself is the inner 14x14.
-const MAP = [
-  '################',
-  '#S...#.......#K#',
-  '#.##.#.#####.#.#',
-  '#.#..#.#...#...#',
-  '#.#.##.#.#.###.#',
-  '#.#....#.#...#.#',
-  '#.####.#.###.#.#',
-  '#....#...#K#...#',
-  '####.#####.#.###',
-  '#..........#...#',
-  '#.####.#######.#',
-  '#.#....#.....#.#',
-  '#.#.####.###.#.#',
-  '#K#......#...#.#',
-  '#.########.###E#',
-  '################',
-];
+const LEVEL = makeLevel();
+const MAP = LEVEL.map;
 
 const CELL = 2;          // metres per grid cell
 const WALL_H = 2.6;
@@ -31,10 +14,41 @@ const RUN = 4.2;
 const TURN_KEYS = 2.2;   // rad/s for arrow keys
 const MOUSE = 0.0022;
 
-const H = MAP.length, W = MAP[0].length;
-const isWall = (gx, gz) =>
-  gx < 0 || gz < 0 || gx >= W || gz >= H || MAP[gz][gx] === '#';
+// sound + monster tuning (dB above the room's quiet level; distances in cells)
+const TUNE = {
+  TALK: 12,         // the monster can hear you from here
+  SHOUT: 30,        // carries much further
+  HEAR_TALK: 8,
+  HEAR_SHOUT: 20,
+  SHARPER_PER_KEY: 1.5,
+  WANDER: 1.0,      // m/s
+  HUNT: 2.2,
+  RUSH: 3.3,        // after a shout
+  CATCH: 0.85,      // m
+  DREAD: 9,         // cells: heartbeat and darkening start here
+};
+
+const isWall = (gx, gz) => gx < 0 || gz < 0 || gx >= W || gz >= H || MAP[gz][gx] === '#';
+const isCubby = (gx, gz) => !isWall(gx, gz) && MAP[gz][gx] === 'c';
 const cellCenter = (gx, gz) => new THREE.Vector3((gx + 0.5) * CELL, 0, (gz + 0.5) * CELL);
+const cellOf = v => [Math.floor(v.x / CELL), Math.floor(v.z / CELL)];
+const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+function bfs(sx, sz, walkable) {
+  const d = new Int16Array(W * H).fill(-1);
+  if (!walkable(sx, sz)) return d;
+  const q = [sx, sz]; d[sz * W + sx] = 0;
+  for (let i = 0; i < q.length; i += 2) {
+    const x = q[i], z = q[i + 1];
+    for (const [dx, dz] of N4) {
+      const nx = x + dx, nz = z + dz;
+      if (walkable(nx, nz) && d[nz * W + nx] < 0) { d[nz * W + nx] = d[z * W + x] + 1; q.push(nx, nz); }
+    }
+  }
+  return d;
+}
+const anyFloor = (x, z) => !isWall(x, z);
+const monsterFloor = (x, z) => !isWall(x, z) && !isCubby(x, z);   // it never goes into a dead end
 
 // ---------- renderer ----------
 const canvas = document.getElementById('view');
@@ -45,7 +59,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x020203);
-scene.fog = new THREE.Fog(0x020203, 1.5, 9);
+scene.fog = new THREE.Fog(0x020203, 1.3, 7.6);
 
 const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 60);
 camera.rotation.order = 'YXZ';
@@ -73,7 +87,6 @@ function grainTexture(base, spread, size = 128) {
     img.data[i * 4 + 3] = 255;
   }
   g.putImageData(img, 0, 0);
-  // faint horizontal seams so walls read as panels
   g.fillStyle = 'rgba(0,0,0,0.25)';
   for (let y = 0; y < size; y += 32) g.fillRect(0, y, size, 1);
   const t = new THREE.CanvasTexture(c);
@@ -127,15 +140,8 @@ scene.add(ceil);
 const keyGeo = new THREE.OctahedronGeometry(0.16);
 const keyMat = new THREE.MeshStandardMaterial({ color: 0xffc23a, emissive: 0xffa000, emissiveIntensity: 1.4 });
 let keys = [];
-// exit
 const exitMat = new THREE.MeshStandardMaterial({ color: 0x1a0503, emissive: 0x7a120c, emissiveIntensity: 0.4 });
-let exitCell = null, startCell = null;
-
-for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
-  const ch = MAP[z][x];
-  if (ch === 'S') startCell = [x, z];
-  if (ch === 'E') exitCell = [x, z];
-}
+const startCell = LEVEL.start, exitCell = LEVEL.exit;
 const exitDoor = new THREE.Mesh(new THREE.BoxGeometry(CELL * 0.9, WALL_H * 0.9, 0.1), exitMat);
 {
   const p = cellCenter(...exitCell);
@@ -151,46 +157,300 @@ function placeKeys() {
     const mesh = new THREE.Mesh(keyGeo, keyMat);
     const p = cellCenter(x, z);
     mesh.position.set(p.x, 1.0, p.z);
-    const glow = new THREE.PointLight(0xffb030, 0.8, 2.2, 2);
-    mesh.add(glow);
+    mesh.add(new THREE.PointLight(0xffb030, 0.9, 3.2, 2));
     scene.add(mesh);
     keys.push({ mesh, got: false });
   }
 }
 
 // ---------- lights ----------
-scene.add(new THREE.AmbientLight(0xffffff, 0.035));
-// handheld light: short reach so only the nearby corridor shows
-const torch = new THREE.SpotLight(0xfff1d6, 9, 7.5, Math.PI / 5, 0.55, 1.6);
-torch.position.set(0, 0, 0);
+scene.add(new THREE.AmbientLight(0xffffff, 0.03));
+const TORCH = 8.5;
+const torch = new THREE.SpotLight(0xfff1d6, TORCH, 6.6, Math.PI / 5, 0.55, 1.6);
 camera.add(torch);
 camera.add(torch.target);
-torch.target.position.set(0, -0.15, -1);
-const near = new THREE.PointLight(0xfff1d6, 0.6, 2.2, 2);
+torch.target.position.set(0, -0.06, -1);
+const near = new THREE.PointLight(0xfff1d6, 0.55, 2.0, 2);
 camera.add(near);
 scene.add(camera);
 
+// ---------- the monster: tall, thin, no face. It is blind and only hears. ----------
+const skin = new THREE.MeshStandardMaterial({ color: 0x9a948a, roughness: 0.78, metalness: 0.0 });
+function limb(len, r0, r1) {
+  const g = new THREE.CylinderGeometry(r0, r1, len, 7);
+  g.translate(0, -len / 2, 0);         // pivot at the top
+  return new THREE.Mesh(g, skin);
+}
+const monster = new THREE.Group();
+const upLimb = (len, r0, r1) => { const g = new THREE.CylinderGeometry(r1, r0, len, 7); g.translate(0, len / 2, 0); return new THREE.Mesh(g, skin); };
+const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.11, 0.85, 8), skin);
+torso.position.y = 1.5;
+const pelvis = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), skin);
+pelvis.position.y = 1.07; pelvis.scale.set(1.1, 0.7, 0.8);
+const shoulders = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.46, 4, 8), skin);
+shoulders.rotation.z = Math.PI / 2; shoulders.position.y = 1.9;
+const neck = upLimb(0.2, 0.05, 0.035); neck.position.set(0, 1.92, 0); neck.rotation.x = 0.45;
+const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), skin);
+head.scale.set(0.82, 1.3, 1.0);
+head.position.set(0, 0.32, 0.03);
+neck.add(head);
+const armL = limb(1.28, 0.05, 0.028), armR = limb(1.28, 0.05, 0.028);
+armL.position.set(-0.33, 1.9, 0); armR.position.set(0.33, 1.9, 0);
+const legL = limb(1.07, 0.07, 0.035), legR = limb(1.07, 0.07, 0.035);
+legL.position.set(-0.09, 1.07, 0); legR.position.set(0.09, 1.07, 0);
+monster.add(torso, pelvis, shoulders, neck, armL, armR, legL, legR);
+scene.add(monster);
+
+const mon = {
+  c: [0, 0], n: null, prev: null, t: 0, mode: 'wander', target: null,
+  pause: 0, linger: 0, rush: false, yaw: 0, gait: 0, look: 0, stepAt: 0,
+  pos: new THREE.Vector3(),
+};
+// start it far from the pilot, in a corridor
+const MSTART = (() => {
+  for (let r = 0; r < 10; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+    const x = 33 + dx, z = 21 + dz;
+    if (MAP[z]?.[x] === '.') return [x, z];
+  }
+  return [W - 2, 1];
+})();
+
+function resetMonster() {
+  Object.assign(mon, { c: [...MSTART], n: null, prev: null, t: 0, mode: 'wander', target: null, pause: 1.5, linger: 0, rush: false });
+  mon.pos.copy(cellCenter(...MSTART));
+}
+
+function chooseNext() {
+  const [x, z] = mon.c;
+  if (mon.mode === 'hunt') {
+    const d = bfs(mon.target[0], mon.target[1], monsterFloor);
+    let best = d[z * W + x], out = null;
+    for (const [dx, dz] of N4) {
+      const v = d[(z + dz) * W + x + dx];
+      if (monsterFloor(x + dx, z + dz) && v >= 0 && (best < 0 || v < best)) { best = v; out = [x + dx, z + dz]; }
+    }
+    return out;
+  }
+  const opts = N4.map(([dx, dz]) => [x + dx, z + dz]).filter(([a, b]) => monsterFloor(a, b));
+  const fwd = opts.filter(([a, b]) => !(mon.prev && a === mon.prev[0] && b === mon.prev[1]));
+  const pool = fwd.length ? fwd : opts;
+  return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+}
+
+function arrive() {
+  if (mon.mode === 'hunt' && mon.c[0] === mon.target[0] && mon.c[1] === mon.target[1]) {
+    mon.mode = 'search'; mon.linger = 2.5; mon.target = null; return false;
+  }
+  if (mon.mode === 'wander' && Math.random() < 0.1) { mon.pause = 0.8 + Math.random() * 1.6; return false; }
+  return true;
+}
+
+// where it goes when it hears you: your cell, or the mouth of the cubby you are in
+function soundCell() {
+  const [x, z] = cellOf(state.pos);
+  if (!isCubby(x, z)) return [x, z];
+  for (const [dx, dz] of N4) if (monsterFloor(x + dx, z + dz)) return [x + dx, z + dz];
+  return [x, z];
+}
+
+let lastHeard = 0;
+function hear(level, time) {
+  if (time - lastHeard < 0.3) return;
+  if (level < TUNE.TALK - TUNE.SHARPER_PER_KEY * state.got) return;
+  const shout = level >= TUNE.SHOUT;
+  const dist = Math.hypot(mon.pos.x - state.pos.x, mon.pos.z - state.pos.z) / CELL;
+  if (dist > (shout ? TUNE.HEAR_SHOUT : TUNE.HEAR_TALK)) return;
+  lastHeard = time;
+  // noise from inside a cubby while it stands at the mouth: it reaches in
+  const [px, pz] = cellOf(state.pos), mouth = soundCell();
+  if (isCubby(px, pz) && mon.c[0] === mouth[0] && mon.c[1] === mouth[1] && !mon.n) {
+    sting(); finish('CAUGHT'); return;
+  }
+  mon.target = mouth;
+  mon.mode = 'hunt';
+  mon.rush = shout;
+  mon.pause = 0;
+}
+
+function stepMonster(dt, time) {
+  const moving = mon.pause <= 0 && mon.mode !== 'search';
+  if (mon.pause > 0) mon.pause -= dt;
+  if (mon.mode === 'search') { mon.linger -= dt; if (mon.linger <= 0) mon.mode = 'wander'; }
+
+  if (moving) {
+    if (!mon.n) mon.n = chooseNext();
+    const speed = mon.mode === 'hunt' ? (mon.rush ? TUNE.RUSH : TUNE.HUNT) : TUNE.WANDER;
+    if (mon.n) {
+      mon.t += speed * dt / CELL;
+      while (mon.t >= 1 && mon.n) {
+        mon.t -= 1;
+        mon.prev = mon.c; mon.c = mon.n; mon.n = null;
+        if (arrive()) mon.n = chooseNext();
+        if (!mon.n) mon.t = 0;
+      }
+    }
+    mon.gait += dt * speed * 2.6;
+    if (time > mon.stepAt) { footstep(mon.mode === 'hunt' ? 0.9 : 0.5); mon.stepAt = time + CELL / speed / 2; }
+  }
+
+  const a = cellCenter(...mon.c);
+  const b = mon.n ? cellCenter(...mon.n) : a;
+  mon.pos.lerpVectors(a, b, mon.t);
+  if (mon.n) {
+    const want = Math.atan2(b.x - a.x, b.z - a.z);
+    let d = want - mon.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+    mon.yaw += d * Math.min(1, dt * 6);
+  }
+
+  // body: slow uneven gait; when still, the head turns, listening
+  const sw = moving && mon.n ? Math.sin(mon.gait) : 0;
+  legL.rotation.x = sw * 0.45; legR.rotation.x = -sw * 0.45;
+  armL.rotation.x = -sw * 0.25; armR.rotation.x = sw * 0.25;
+  armL.rotation.z = -0.13; armR.rotation.z = 0.13;
+  mon.look += dt * (moving ? 0 : 1.3);
+  neck.rotation.y = moving ? neck.rotation.y * 0.9 : Math.sin(mon.look) * 0.9;
+  neck.rotation.z = moving ? 0 : Math.sin(mon.look * 0.7) * 0.35;
+  monster.position.set(mon.pos.x, Math.abs(sw) * 0.04, mon.pos.z);
+  monster.rotation.y = mon.yaw;
+}
+
+// ---------- audio: microphone in, heartbeat and footsteps out ----------
+const audio = { ctx: null, master: null, an: null, buf: null, floor: 0, cal: [], calStart: 0, mic: 'off', level: 0, nextBeat: 0 };
+
+async function initAudio() {
+  if (audio.ctx) { audio.ctx.resume(); return; }
+  const ctx = audio.ctx = new AudioContext();
+  audio.master = ctx.createGain();
+  audio.master.connect(ctx.destination);
+  audio.panner = new PannerNode(ctx, { panningModel: 'HRTF', distanceModel: 'exponential', refDistance: 2, rolloffFactor: 1.6, maxDistance: 40 });
+  audio.panner.connect(audio.master);
+  const len = Math.floor(ctx.sampleRate * 0.2);
+  audio.noise = ctx.createBuffer(1, len, ctx.sampleRate);
+  const ch = audio.noise.getChannelData(0);
+  for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+  try {
+    // echo cancellation keeps the game's own heartbeat out of the mic
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
+    const src = ctx.createMediaStreamSource(stream);
+    audio.an = ctx.createAnalyser();
+    audio.an.fftSize = 1024;
+    audio.buf = new Float32Array(audio.an.fftSize);
+    src.connect(audio.an);
+    audio.mic = 'cal'; audio.cal = []; audio.calStart = performance.now();
+  } catch (e) {
+    audio.mic = 'none';
+  }
+}
+
+function readMic(dt) {
+  let lvl = 0;
+  if (audio.an) {
+    audio.an.getFloatTimeDomainData(audio.buf);
+    let sum = 0;
+    for (const v of audio.buf) sum += v * v;
+    const db = 20 * Math.log10(Math.sqrt(sum / audio.buf.length) + 1e-7);
+    if (audio.mic === 'cal') {
+      audio.cal.push(db);
+      if (performance.now() - audio.calStart > 1500) {
+        audio.cal.sort((a, b) => a - b);
+        audio.floor = audio.cal[Math.floor(audio.cal.length / 2)];
+        audio.mic = 'on';
+      }
+    } else {
+      const raw = db - audio.floor;
+      if (raw < 0) audio.floor += raw * Math.min(1, dt * 0.3); // room got quieter: follow it down
+      lvl = Math.max(0, raw);
+    }
+  }
+  if (down.has('KeyT')) lvl = Math.max(lvl, TUNE.TALK + 4);   // keyboard stand-ins for testing without a mic
+  if (down.has('KeyY')) lvl = Math.max(lvl, TUNE.SHOUT + 4);
+  audio.level = lvl > audio.level ? lvl : audio.level + (lvl - audio.level) * Math.min(1, dt / 0.25);
+  return lvl;
+}
+
+function thump(t, f, vol) {
+  const ctx = audio.ctx;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(f, t);
+  o.frequency.exponentialRampToValueAtTime(f * 0.55, t + 0.14);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+  o.connect(g).connect(audio.master);
+  o.start(t); o.stop(t + 0.3);
+}
+
+function heartbeat(dread) {
+  const ctx = audio.ctx;
+  if (!ctx || dread <= 0.02) { if (ctx) audio.nextBeat = Math.max(audio.nextBeat, ctx.currentTime); return; }
+  const bpm = 58 + 92 * dread, vol = 0.12 + 0.55 * dread;
+  if (audio.nextBeat < ctx.currentTime - 0.1) audio.nextBeat = ctx.currentTime + 0.05;
+  if (ctx.currentTime > audio.nextBeat - 0.05) {
+    const t = audio.nextBeat;
+    thump(t, 62, vol);
+    thump(t + Math.min(0.22, 0.32 * 60 / bpm), 52, vol * 0.7);
+    audio.nextBeat = t + 60 / bpm;
+  }
+}
+
+function footstep(vol) {
+  const ctx = audio.ctx;
+  if (!ctx) return;
+  const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  s.buffer = audio.noise;
+  s.playbackRate.value = 0.6 + Math.random() * 0.2;
+  f.type = 'lowpass'; f.frequency.value = 260;
+  g.gain.value = vol;
+  s.connect(f).connect(g).connect(audio.panner);
+  s.start();
+}
+
+function sting() {
+  const ctx = audio.ctx;
+  if (!ctx) return;
+  const s = ctx.createBufferSource(), g = ctx.createGain();
+  s.buffer = audio.noise; s.playbackRate.value = 0.25;
+  g.gain.value = 1.2;
+  s.connect(g).connect(audio.master);
+  s.start();
+}
+
+function placeListener() {
+  const ctx = audio.ctx;
+  if (!ctx) return;
+  const L = ctx.listener, f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  const t = ctx.currentTime;
+  if (L.positionX) {
+    L.positionX.setValueAtTime(camera.position.x, t); L.positionY.setValueAtTime(camera.position.y, t); L.positionZ.setValueAtTime(camera.position.z, t);
+    L.forwardX.setValueAtTime(f.x, t); L.forwardY.setValueAtTime(f.y, t); L.forwardZ.setValueAtTime(f.z, t);
+    L.upX.setValueAtTime(0, t); L.upY.setValueAtTime(1, t); L.upZ.setValueAtTime(0, t);
+  } else {
+    L.setPosition(camera.position.x, camera.position.y, camera.position.z);
+    L.setOrientation(f.x, f.y, f.z, 0, 1, 0);
+  }
+  audio.panner.positionX.setValueAtTime(mon.pos.x, t);
+  audio.panner.positionY.setValueAtTime(1.0, t);
+  audio.panner.positionZ.setValueAtTime(mon.pos.z, t);
+}
+
 // ---------- state ----------
 const state = {
-  playing: false,
-  yaw: 0,
-  pitch: 0,
-  pos: new THREE.Vector3(),
-  bob: 0,
-  t0: 0,
-  got: 0,
-  won: false,
+  playing: false, yaw: 0, pitch: 0, pos: new THREE.Vector3(), bob: 0,
+  t0: 0, got: 0, over: false, dread: 0, distT: 0, path: 99,
 };
 
 function reset() {
   const p = cellCenter(...startCell);
   state.pos.set(p.x, 0, p.z);
-  state.yaw = Math.PI; // face +z (down the map) — first open corridor
+  state.yaw = isWall(startCell[0] + 1, startCell[1]) ? Math.PI : -Math.PI / 2;  // face the open corridor
   state.pitch = 0;
   state.got = 0;
-  state.won = false;
+  state.over = false;
+  state.dread = 0;
   state.t0 = performance.now();
   placeKeys();
+  resetMonster();
   exitMat.emissiveIntensity = 0.4;
   updateHud();
 }
@@ -216,31 +476,39 @@ const startEl = document.getElementById('start');
 const endEl = document.getElementById('end');
 
 function begin() {
+  initAudio();
   startEl.hidden = true;
   endEl.hidden = true;
-  if (!state.playing && (state.won || state.t0 === 0)) reset();
+  if (!state.playing && (state.over || state.t0 === 0)) reset();
   state.playing = true;
   try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch (_) {}
 }
 startEl.addEventListener('click', begin);
-endEl.addEventListener('click', () => { state.won = false; state.t0 = 0; begin(); });
+endEl.addEventListener('click', () => { state.over = false; state.t0 = 0; begin(); });
 addEventListener('keydown', e => {
   if (e.code === 'Enter' && (!startEl.hidden || !endEl.hidden)) {
-    if (!endEl.hidden) { state.won = false; state.t0 = 0; }
+    if (!endEl.hidden) { state.over = false; state.t0 = 0; }
     begin();
   }
 });
 document.addEventListener('pointerlockchange', () => {
   // Esc releases the mouse: pause on the start screen
-  if (document.pointerLockElement !== canvas && state.playing && !state.won) {
+  if (document.pointerLockElement !== canvas && state.playing && !state.over) {
     state.playing = false;
     startEl.hidden = false;
   }
 });
 
+function finish(title) {
+  state.over = true;
+  state.playing = false;
+  document.exitPointerLock?.();
+  document.getElementById('end-title').textContent = title;
+  endEl.hidden = false;
+}
+
 // ---------- movement + collision ----------
 function blocked(x, z) {
-  // circle vs the 3x3 cells around it
   const gx = Math.floor(x / CELL), gz = Math.floor(z / CELL);
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const cx = gx + dx, cz = gz + dz;
@@ -262,15 +530,13 @@ function step(dt) {
   if (down.has('KeyD')) s += 1;
   if (down.has('KeyA')) s -= 1;
 
-  const moving = f !== 0 || s !== 0;
-  if (moving) {
+  if (f !== 0 || s !== 0) {
     const len = Math.hypot(f, s);
     f /= len; s /= len;
     const speed = (down.has('ShiftLeft') || down.has('ShiftRight')) ? RUN : WALK;
     const sin = Math.sin(state.yaw), cos = Math.cos(state.yaw);
     const dx = (-sin * f + cos * s) * speed * dt;
     const dz = (-cos * f - sin * s) * speed * dt;
-    // resolve axes separately so you slide along walls
     if (!blocked(state.pos.x + dx, state.pos.z)) state.pos.x += dx;
     if (!blocked(state.pos.x, state.pos.z + dz)) state.pos.z += dz;
     state.bob += dt * speed * 3.2;
@@ -287,7 +553,7 @@ function checkPickups(time) {
     if (k.got) continue;
     k.mesh.rotation.y = time * 1.5;
     k.mesh.position.y = 1.0 + Math.sin(time * 2) * 0.06;
-    if (k.mesh.position.distanceTo(new THREE.Vector3(state.pos.x, 1.0, state.pos.z)) < 0.7) {
+    if (Math.hypot(k.mesh.position.x - state.pos.x, k.mesh.position.z - state.pos.z) < 0.7) {
       k.got = true;
       scene.remove(k.mesh);
       state.got++;
@@ -296,19 +562,50 @@ function checkPickups(time) {
     }
   }
   const e = cellCenter(...exitCell);
-  if (state.got === keys.length && Math.hypot(state.pos.x - e.x, state.pos.z - e.z) < 0.8) {
-    state.won = true;
-    state.playing = false;
-    document.exitPointerLock?.();
-    document.getElementById('end-title').textContent = 'ESCAPED';
-    endEl.hidden = false;
+  if (state.got === keys.length && Math.hypot(state.pos.x - e.x, state.pos.z - e.z) < 0.8) finish('ESCAPED');
+}
+
+// how close it is, by walking distance: heartbeat, darkness, torch
+const darkEl = document.getElementById('dark');
+function dread(dt) {
+  state.distT -= dt;
+  if (state.distT <= 0) {
+    state.distT = 0.2;
+    const [px, pz] = cellOf(state.pos);
+    const d = bfs(px, pz, anyFloor)[mon.c[1] * W + mon.c[0]];
+    state.path = d < 0 ? 99 : d;
   }
+  const want = Math.max(0, Math.min(1, (TUNE.DREAD - state.path) / (TUNE.DREAD - 1)));
+  state.dread += (want - state.dread) * Math.min(1, dt * 2);
+  const k = state.dread;
+  darkEl.style.opacity = (k * 0.9).toFixed(3);
+  let flick = 1;
+  if (k > 0.7 && Math.random() < (k - 0.7) * 0.5) flick = 0.25 + Math.random() * 0.5;
+  torch.intensity = TORCH * (1 - 0.3 * k) * flick;
+  near.intensity = 0.55 * (1 - 0.6 * k) * flick;
+  heartbeat(k);
 }
 
 // ---------- HUD ----------
 const clockEl = document.getElementById('clock');
 const keysEl = document.getElementById('keys');
-function updateHud() { keysEl.textContent = `KEY ${state.got}/${keys.length}`; }
+const meterEl = document.getElementById('meter');
+const micEl = document.getElementById('mic');
+const SEGS = 14;
+for (let i = 0; i < SEGS; i++) meterEl.appendChild(document.createElement('i'));
+const segs = [...meterEl.children];
+function updateHud() {
+  const left = keys.length - state.got;
+  keysEl.textContent = left ? `${left} KEY${left > 1 ? 'S' : ''} LEFT` : 'EXIT OPEN';
+}
+function drawMeter() {
+  micEl.textContent = { off: 'MIC', cal: 'CAL', on: 'MIC', none: 'NO MIC' }[audio.mic];
+  const n = Math.round(Math.min(SEGS, audio.level / 40 * SEGS));
+  segs.forEach((s, i) => {
+    const db = (i + 1) / SEGS * 40;
+    s.className = i < n ? (db > TUNE.SHOUT ? 'hi' : db > TUNE.TALK ? 'mid' : 'lo') : '';
+  });
+}
 function fmt(ms) {
   const s = Math.floor(ms / 1000);
   const pad = n => String(n).padStart(2, '0');
@@ -323,19 +620,22 @@ function drawMap() {
   const u = mapCanvas.width / W;
   mg.clearRect(0, 0, mapCanvas.width, mapCanvas.height);
   for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
-    mg.fillStyle = MAP[z][x] === '#' ? '#555' : '#111';
+    const ch = MAP[z][x];
+    mg.fillStyle = ch === '#' ? '#555' : ch === 'c' ? '#2f6f5a' : ch === 'r' || ch === 'K' ? '#2a2418' : '#111';
     mg.fillRect(x * u, z * u, u, u);
   }
   mg.fillStyle = '#ffc23a';
-  for (const k of keys) if (!k.got) mg.fillRect((k.mesh.position.x / CELL - 0.25) * u, (k.mesh.position.z / CELL - 0.25) * u, u / 2, u / 2);
+  for (const k of keys) if (!k.got) mg.fillRect((k.mesh.position.x / CELL - 0.4) * u, (k.mesh.position.z / CELL - 0.4) * u, u * 0.8, u * 0.8);
   mg.fillStyle = '#c0261f';
   mg.fillRect(exitCell[0] * u, exitCell[1] * u, u, u);
+  mg.fillStyle = { wander: '#a33', hunt: '#f22', search: '#f80' }[mon.mode];
+  mg.beginPath(); mg.arc(mon.pos.x / CELL * u, mon.pos.z / CELL * u, u * 0.45, 0, Math.PI * 2); mg.fill();
   const px = state.pos.x / CELL * u, pz = state.pos.z / CELL * u;
   mg.fillStyle = '#fff';
-  mg.beginPath(); mg.arc(px, pz, u * 0.3, 0, Math.PI * 2); mg.fill();
+  mg.beginPath(); mg.arc(px, pz, u * 0.4, 0, Math.PI * 2); mg.fill();
   mg.strokeStyle = '#fff';
   mg.beginPath(); mg.moveTo(px, pz);
-  mg.lineTo(px - Math.sin(state.yaw) * u, pz - Math.cos(state.yaw) * u); mg.stroke();
+  mg.lineTo(px - Math.sin(state.yaw) * u * 1.5, pz - Math.cos(state.yaw) * u * 1.5); mg.stroke();
 }
 
 // ---------- loop ----------
@@ -345,19 +645,28 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  const time = now / 1000;
+  const lvl = readMic(dt);
   if (state.playing) {
     step(dt);
-    checkPickups(now / 1000);
+    if (audio.mic !== 'cal') hear(lvl, time);
+    stepMonster(dt, time);
+    checkPickups(time);
+    dread(dt);
+    if (Math.hypot(mon.pos.x - state.pos.x, mon.pos.z - state.pos.z) < TUNE.CATCH && !state.over) { sting(); finish('CAUGHT'); }
     clockEl.textContent = fmt(now - state.t0);
   } else {
     camera.position.set(state.pos.x, EYE, state.pos.z);
     camera.rotation.set(state.pitch, state.yaw, 0);
   }
+  camera.updateMatrixWorld();
+  placeListener();
+  drawMeter();
   drawMap();
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
-// expose for testing in the console
-window.__game = { state, MAP };
+// for testing in the console
+window.__game = { state, mon, MAP, LEVEL, TUNE, audio, down };
