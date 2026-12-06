@@ -86,6 +86,48 @@ html, body {
 }
 #map.on { display: block; }
 
+/* lamp view: the 16x16 panel */
+#lamp {
+  position: fixed;
+  bottom: 76px;
+  left: 76px;
+  width: 192px;
+  height: 192px;
+  display: none;
+  border: 6px solid #1c1c1c;
+  border-radius: 4px;
+}
+#lamp.on { display: block; }
+
+/* Esc menu */
+#menu {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: rgba(0, 0, 0, 0.86);
+  font-size: 14px;
+  letter-spacing: 0.15em;
+}
+#menu[hidden] { display: none; }
+#menu h2 { margin: 0 0 10px; font-size: 22px; font-weight: 600; letter-spacing: 0.3em; }
+#menu label { display: flex; align-items: center; gap: 10px; width: 230px; cursor: pointer; }
+#menu input { accent-color: #d8261f; width: 16px; height: 16px; margin: 0; }
+#menu .btns { display: flex; gap: 10px; margin-top: 12px; }
+#menu button {
+  font: inherit;
+  letter-spacing: 0.15em;
+  color: #e8e4da;
+  background: none;
+  border: 1px solid rgba(232, 228, 218, 0.5);
+  padding: 8px 14px;
+  cursor: pointer;
+}
+#menu button:hover { background: rgba(232, 228, 218, 0.1); }
+
 /* overlays */
 #start, #end {
   position: fixed;

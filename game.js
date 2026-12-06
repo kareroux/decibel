@@ -28,6 +28,11 @@ const TUNE = {
   DREAD: 9,         // cells: heartbeat and darkening start here
 };
 
+// debug menu settings (Esc), kept in this browser
+const DBG = { cute: false, scare: true, lamp: false, lit: false };
+try { Object.assign(DBG, JSON.parse(localStorage.getItem('decibel-debug') || '{}')); } catch (_) {}
+const saveDbg = () => { try { localStorage.setItem('decibel-debug', JSON.stringify(DBG)); } catch (_) {} };
+
 const isWall = (gx, gz) => gx < 0 || gz < 0 || gx >= W || gz >= H || MAP[gz][gx] === '#';
 const isCubby = (gx, gz) => !isWall(gx, gz) && MAP[gz][gx] === 'c';
 const cellCenter = (gx, gz) => new THREE.Vector3((gx + 0.5) * CELL, 0, (gz + 0.5) * CELL);
@@ -194,6 +199,25 @@ const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), skin);
 head.scale.set(0.82, 1.3, 1.0);
 head.position.set(0, 0.32, 0.03);
 neck.add(head);
+// pale glowing eyes, unlit and unfogged so they show in the dark before the body does
+const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffe6d0, fog: false });
+const glowTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, 'rgba(255,235,215,1)'); r.addColorStop(0.25, 'rgba(255,200,170,0.5)'); r.addColorStop(1, 'rgba(255,160,120,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+})();
+const glowMat = new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, transparent: true });
+for (const sx of [-0.07, 0.07]) {
+  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), eyeMat);
+  eye.position.set(sx, 0.02, 0.13);
+  const glow = new THREE.Sprite(glowMat);
+  glow.scale.set(0.34, 0.34, 1);
+  glow.position.z = 0.02;
+  eye.add(glow);
+  head.add(eye);
+}
 const armL = limb(1.28, 0.05, 0.028), armR = limb(1.28, 0.05, 0.028);
 armL.position.set(-0.33, 1.9, 0); armR.position.set(0.33, 1.9, 0);
 const legL = limb(1.07, 0.07, 0.035), legR = limb(1.07, 0.07, 0.035);
@@ -218,6 +242,7 @@ const MSTART = (() => {
 function resetMonster() {
   Object.assign(mon, { c: [...MSTART], n: null, prev: null, t: 0, mode: 'wander', target: null, pause: 1.5, linger: 0, rush: false });
   mon.pos.copy(cellCenter(...MSTART));
+  neck.rotation.set(0.45, 0, 0);
 }
 
 function chooseNext() {
@@ -264,7 +289,7 @@ function hear(level, time) {
   // noise from inside a cubby while it stands at the mouth: it reaches in
   const [px, pz] = cellOf(state.pos), mouth = soundCell();
   if (isCubby(px, pz) && mon.c[0] === mouth[0] && mon.c[1] === mouth[1] && !mon.n) {
-    sting(); finish('CAUGHT'); return;
+    caught(); return;
   }
   mon.target = mouth;
   mon.mode = 'hunt';
@@ -368,7 +393,39 @@ function readMic(dt) {
   return lvl;
 }
 
+// cat mode: a meow-ish sweep through a vowel filter
+function meow(t, vol, len, base, dest) {
+  const ctx = audio.ctx;
+  const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(base, t);
+  o.frequency.linearRampToValueAtTime(base * 1.45, t + len * 0.35);
+  o.frequency.linearRampToValueAtTime(base * 1.05, t + len);
+  f.type = 'bandpass'; f.Q.value = 3;
+  f.frequency.setValueAtTime(800, t);
+  f.frequency.linearRampToValueAtTime(1700, t + len * 0.35);
+  f.frequency.linearRampToValueAtTime(1000, t + len);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.04);
+  g.gain.setValueAtTime(vol, t + len * 0.6);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  o.connect(f).connect(g).connect(dest || audio.master);
+  o.start(t); o.stop(t + len + 0.05);
+}
+function boop(t, f, vol) {
+  const ctx = audio.ctx;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(f, t);
+  o.frequency.exponentialRampToValueAtTime(f * 1.5, t + 0.08);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol * 0.5, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+  o.connect(g).connect(audio.master);
+  o.start(t); o.stop(t + 0.15);
+}
+
 function thump(t, f, vol) {
+  if (DBG.cute) { boop(t, f * 10, vol); return; }
   const ctx = audio.ctx;
   const o = ctx.createOscillator(), g = ctx.createGain();
   o.type = 'sine';
@@ -397,6 +454,7 @@ function heartbeat(dread) {
 function footstep(vol) {
   const ctx = audio.ctx;
   if (!ctx) return;
+  if (DBG.cute) { meow(ctx.currentTime, vol * 0.5, 0.2, 700 + Math.random() * 150, audio.panner); return; }
   const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
   s.buffer = audio.noise;
   s.playbackRate.value = 0.6 + Math.random() * 0.2;
@@ -409,6 +467,16 @@ function footstep(vol) {
 function sting() {
   const ctx = audio.ctx;
   if (!ctx) return;
+  if (DBG.cute) { meow(ctx.currentTime, 0.8, 0.9, 420); return; }
+  // low growl under the noise burst
+  const o = ctx.createOscillator(), og = ctx.createGain();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(90, ctx.currentTime);
+  o.frequency.exponentialRampToValueAtTime(38, ctx.currentTime + 1.0);
+  og.gain.setValueAtTime(0.7, ctx.currentTime);
+  og.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 1.1);
+  o.connect(og).connect(audio.master);
+  o.start(); o.stop(ctx.currentTime + 1.2);
   const s = ctx.createBufferSource(), g = ctx.createGain();
   s.buffer = audio.noise; s.playbackRate.value = 0.25;
   g.gain.value = 1.2;
@@ -437,7 +505,7 @@ function placeListener() {
 // ---------- state ----------
 const state = {
   playing: false, yaw: 0, pitch: 0, pos: new THREE.Vector3(), bob: 0,
-  t0: 0, got: 0, over: false, dread: 0, distT: 0, path: 99,
+  t0: 0, got: 0, over: false, dread: 0, distT: 0, path: 99, scare: 0,
 };
 
 function reset() {
@@ -448,6 +516,8 @@ function reset() {
   state.got = 0;
   state.over = false;
   state.dread = 0;
+  state.scare = 0;
+  lampReset();
   state.t0 = performance.now();
   placeKeys();
   resetMonster();
@@ -459,7 +529,7 @@ function reset() {
 const down = new Set();
 addEventListener('keydown', e => {
   down.add(e.code);
-  if (e.code === 'KeyM') mapCanvas.classList.toggle('on');
+  if (e.code === 'KeyM') { mapCanvas.classList.toggle('on'); mapBox.checked = mapCanvas.classList.contains('on'); }
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
 });
 addEventListener('keyup', e => down.delete(e.code));
@@ -479,6 +549,7 @@ function begin() {
   initAudio();
   startEl.hidden = true;
   endEl.hidden = true;
+  menuEl.hidden = true;
   if (!state.playing && (state.over || state.t0 === 0)) reset();
   state.playing = true;
   try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch (_) {}
@@ -491,13 +562,79 @@ addEventListener('keydown', e => {
     begin();
   }
 });
+// Esc: pause and open the debug menu
+const menuEl = document.getElementById('menu');
+let pausedAt = 0;
+function pause() {
+  if (!state.playing || state.over) return;
+  state.playing = false;
+  menuEl.hidden = false;
+  pausedAt = performance.now();
+}
+function resume() {
+  menuEl.hidden = true;
+  state.playing = true;
+  try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch (_) {}
+}
 document.addEventListener('pointerlockchange', () => {
-  // Esc releases the mouse: pause on the start screen
-  if (document.pointerLockElement !== canvas && state.playing && !state.over) {
-    state.playing = false;
-    startEl.hidden = false;
+  if (document.pointerLockElement !== canvas) pause();
+});
+addEventListener('keydown', e => {
+  // the same Esc press that releases the mouse must not also close the menu again
+  if (e.code === 'Escape') { if (!menuEl.hidden) { if (performance.now() - pausedAt > 300) resume(); } else pause(); }
+  if (e.code === 'Enter' && !menuEl.hidden) resume();
+});
+canvas.addEventListener('click', () => {
+  if (state.playing && document.pointerLockElement !== canvas) {
+    try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch (_) {}
   }
 });
+for (const k of ['cute', 'scare', 'lamp', 'lit']) {
+  const el = document.getElementById('dbg-' + k);
+  el.checked = DBG[k];
+  el.onchange = () => { DBG[k] = el.checked; saveDbg(); applyDbg(); };
+}
+const mapBox = document.getElementById('dbg-map');
+mapBox.onchange = () => mapCanvas.classList.toggle('on', mapBox.checked);
+document.getElementById('dbg-resume').onclick = resume;
+document.getElementById('dbg-restart').onclick = () => { reset(); resume(); };
+document.getElementById('dbg-test').onclick = () => {
+  initAudio();
+  const t = audio.ctx.currentTime + 0.1;
+  for (let i = 0; i < 3; i++) { thump(t + i * 0.5, 62, 0.6); thump(t + i * 0.5 + 0.2, 52, 0.4); }
+  setTimeout(() => footstep(0.9), 1700);
+  setTimeout(() => footstep(0.9), 2100);
+  setTimeout(sting, 2700);
+};
+function applyDbg() {
+  lampEl.classList.toggle('on', DBG.lamp);
+}
+
+// caught: jumpscare first (if on), then the end screen
+function caught() {
+  if (state.over) return;
+  state.over = true;
+  sting();
+  if (!DBG.scare) { finish('CAUGHT'); return; }
+  state.scare = 1.15;
+  state.playing = false;
+}
+function jumpscare(dt) {
+  state.scare -= dt;
+  const k = Math.max(0, state.scare / 1.15);            // 1 -> 0
+  const d = 0.32 + 1.6 * Math.pow(Math.max(0, k - 0.75) * 4, 2);  // lunges in over the first 0.3 s, then stays in your face
+  const f = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
+  monster.position.set(state.pos.x + f.x * d, EYE - 2.2, state.pos.z + f.z * d);
+  monster.rotation.y = state.yaw;
+  neck.rotation.set(0.25, 0, Math.sin(state.scare * 40) * 0.08);
+  const shake = 0.05 * k;
+  camera.position.set(state.pos.x + (Math.random() - 0.5) * shake, EYE + (Math.random() - 0.5) * shake, state.pos.z);
+  camera.rotation.set(0.05 + (Math.random() - 0.5) * shake, state.yaw, (Math.random() - 0.5) * shake);
+  darkEl.style.opacity = '0';
+  torch.intensity = TORCH * (Math.random() < 0.3 ? 0.2 : 1.2);
+  near.intensity = 0.8;
+  if (state.scare <= 0) { state.scare = 0; finish('CAUGHT'); }
+}
 
 function finish(title) {
   state.over = true;
@@ -586,6 +723,79 @@ function dread(dt) {
   heartbeat(k);
 }
 
+// ---------- lamp view: what the 16x16 panel would show (same rules as the lamp prototype) ----------
+const lampEl = document.getElementById('lamp');
+const lg = lampEl.getContext('2d');
+const LN = 16, VIEW = 15, LCX = 7, LCY = 8, REACH = 11, TRAIL = 1.5, PING_SPEED = 14;
+const LP = {
+  wall: [[0, 18, 28], [0, 60, 90], [0, 160, 255]], pilot: [255, 255, 255], mon: [255, 0, 0], monFaint: [50, 0, 0],
+  key: [255, 180, 0], keyFaint: [60, 40, 0], exit: [255, 0, 255], exitFaint: [60, 0, 60], open: [0, 255, 60],
+  ping: [0, 255, 255], gauge: [60, 60, 60], orange: [255, 80, 0], red: [255, 0, 0], darkRed: [120, 0, 0],
+};
+const lamp = { hit: new Float32Array(W * H), fade: new Float32Array(W * H), pings: [], last: -9, ghost: null };
+function lampReset() { lamp.hit.fill(-99); lamp.fade.fill(TRAIL); lamp.pings = []; lamp.last = -9; lamp.ghost = null; }
+lampReset();
+
+function lampTick(dt, time, lvl) {
+  const heard = lvl >= TUNE.TALK - TUNE.SHARPER_PER_KEY * state.got;
+  if (heard && time - lamp.last > 1.2) {
+    lamp.last = time;
+    const [x, z] = cellOf(state.pos);
+    lamp.pings.push({ x, z, r: 0, k: lvl >= TUNE.SHOUT ? 1.8 : 1 });
+  }
+  if (!heard) lamp.last = -9;
+  for (const P of lamp.pings) {
+    const r0 = P.r; P.r += dt * PING_SPEED;
+    for (let z = P.z - REACH; z <= P.z + REACH; z++) for (let x = P.x - REACH; x <= P.x + REACH; x++) {
+      if (x < 0 || z < 0 || x >= W || z >= H) continue;
+      const d = Math.hypot(x - P.x, z - P.z);
+      if (d > REACH || !((d > r0 && d <= P.r) || (r0 === 0 && d === 0))) continue;
+      lamp.hit[z * W + x] = time; lamp.fade[z * W + x] = TRAIL * P.k;
+      if (x === mon.c[0] && z === mon.c[1]) lamp.ghost = { x, z, t: time, f: TRAIL * P.k };
+    }
+  }
+  lamp.pings = lamp.pings.filter(P => P.r < REACH);
+}
+
+function drawLamp(time) {
+  if (!DBG.lamp) return;
+  const F = new Array(LN * LN).fill(null);
+  const [pcx, pcz] = cellOf(state.pos);
+  const stage = i => { if (DBG.lit) return 2; const a = time - lamp.hit[i], f = lamp.fade[i]; return a < 0.25 ? 3 : a < f * 0.3 ? 2 : a < f ? 1 : 0; };
+  const at = (x, z) => { const px = x - pcx + LCX, py = z - pcz + LCY; return (px < 0 || px >= VIEW || py < 1 || py > VIEW) ? -1 : py * LN + px; };
+  for (let py = 1; py <= VIEW; py++) for (let px = 0; px < VIEW; px++) {
+    const x = pcx + px - LCX, z = pcz + py - LCY;
+    if (x < 0 || z < 0 || x >= W || z >= H) continue;
+    if (isWall(x, z)) { const s = stage(z * W + x); if (s) F[py * LN + px] = LP.wall[s - 1]; continue; }
+    for (const P of lamp.pings) { const d = Math.hypot(x - P.x, z - P.z); if (d <= P.r && d > P.r - 1.1 && d <= REACH) F[py * LN + px] = LP.ping; }
+  }
+  keys.forEach(k => {
+    if (k.got) return;
+    const kx = Math.floor(k.mesh.position.x / CELL), kz = Math.floor(k.mesh.position.z / CELL), j = at(kx, kz), s = stage(kz * W + kx);
+    if (j >= 0 && s) F[j] = s >= 2 ? LP.key : LP.keyFaint;
+  });
+  { const j = at(...exitCell), s = stage(exitCell[1] * W + exitCell[0]);
+    if (j >= 0 && s) F[j] = state.got === keys.length ? LP.open : s >= 2 ? LP.exit : LP.exitFaint; }
+  if (DBG.lit) { const j = at(...mon.c); if (j >= 0) F[j] = LP.mon; }
+  else if (lamp.ghost && time - lamp.ghost.t < lamp.ghost.f) { const j = at(lamp.ghost.x, lamp.ghost.z); if (j >= 0) F[j] = time - lamp.ghost.t < lamp.ghost.f * 0.3 ? LP.mon : LP.monFaint; }
+  F[LCY * LN + LCX] = LP.pilot;
+  // top row: noise; right column: how close the monster is
+  const n = Math.round(Math.min(16, audio.level / 40 * 16));
+  for (let x = 0; x < n; x++) { const db = (x + 1) / 16 * 40; F[x] = db > TUNE.SHOUT ? LP.red : db > TUNE.TALK ? LP.orange : LP.gauge; }
+  const c = Math.max(0, Math.min(15, 16 - state.path));
+  for (let k = 0; k < c; k++) F[(15 - k) * LN + 15] = k >= 10 ? LP.red : LP.darkRed;
+
+  const u = lampEl.width / LN;
+  lg.fillStyle = '#050505'; lg.fillRect(0, 0, lampEl.width, lampEl.height);
+  for (let y = 0; y < LN; y++) for (let x = 0; x < LN; x++) {
+    const c = F[y * LN + x], cx = x * u + u / 2, cy = y * u + u / 2;
+    if (!c) { lg.fillStyle = '#161616'; lg.beginPath(); lg.arc(cx, cy, u * 0.16, 0, 7); lg.fill(); continue; }
+    const lift = v => Math.round(255 * Math.pow(v / 255, 0.6));   // dim LEDs still read in a dark room
+    lg.fillStyle = `rgb(${lift(c[0])},${lift(c[1])},${lift(c[2])})`;
+    lg.fillRect(cx - u * 0.36, cy - u * 0.36, u * 0.72, u * 0.72);
+  }
+}
+
 // ---------- HUD ----------
 const clockEl = document.getElementById('clock');
 const keysEl = document.getElementById('keys');
@@ -647,15 +857,18 @@ function frame(now) {
   last = now;
   const time = now / 1000;
   const lvl = readMic(dt);
-  if (state.playing) {
+  if (state.scare > 0) {
+    jumpscare(dt);
+  } else if (state.playing) {
     step(dt);
     if (audio.mic !== 'cal') hear(lvl, time);
     stepMonster(dt, time);
     checkPickups(time);
     dread(dt);
-    if (Math.hypot(mon.pos.x - state.pos.x, mon.pos.z - state.pos.z) < TUNE.CATCH && !state.over) { sting(); finish('CAUGHT'); }
+    lampTick(dt, time, lvl);
+    if (Math.hypot(mon.pos.x - state.pos.x, mon.pos.z - state.pos.z) < TUNE.CATCH && !state.over) caught();
     clockEl.textContent = fmt(now - state.t0);
-  } else {
+  } else if (!state.over) {
     camera.position.set(state.pos.x, EYE, state.pos.z);
     camera.rotation.set(state.pitch, state.yaw, 0);
   }
@@ -663,10 +876,12 @@ function frame(now) {
   placeListener();
   drawMeter();
   drawMap();
+  drawLamp(time);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
 // for testing in the console
-window.__game = { state, mon, MAP, LEVEL, TUNE, audio, down };
+applyDbg();
+window.__game = { state, mon, MAP, LEVEL, TUNE, audio, down, DBG, lamp };
