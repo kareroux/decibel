@@ -1022,6 +1022,7 @@ function lampTick(dt, time, lvl) {
   lamp.pings = lamp.pings.filter(P => P.r < REACH);
 }
 
+const LAMP_GLITCH = 6, LAMP_RED = 2.5;   // cells, straight line
 function drawLamp(time) {
   if (!DBG.lamp) return;
   const F = new Array(LN * LN).fill(null);
@@ -1061,9 +1062,8 @@ function drawLamp(time) {
   });
   { const j = at(...exitCell), s = stage(exitCell[1] * W + exitCell[0]);
     if (j >= 0 && s) F[j] = state.got === keys.length ? LP.open : s >= 2 ? LP.exit : LP.exitFaint; }
-  if (DBG.lit) { const j = at(...mon.c); if (j >= 0) F[j] = LP.mon; }
-  else if (lamp.ghost && time - lamp.ghost.t < lamp.ghost.f) { const j = at(lamp.ghost.x, lamp.ghost.z); if (j >= 0) F[j] = time - lamp.ghost.t < lamp.ghost.f * 0.3 ? LP.mon : LP.monFaint; }
-  // off the panel: keys (always) and the monster (when a ping finds it) sit on the edge, in their direction
+  // the monster itself is never drawn; the panel only feels it (red walls, right column)
+  // off the panel: keys sit on the edge, in their direction
   const edge = (x, z) => {
     const dx = x - pcx, dz = z - pcz;
     if (at(x, z) >= 0) return -1;
@@ -1076,9 +1076,15 @@ function drawLamp(time) {
     const j = edge(Math.floor(k.mesh.position.x / CELL), Math.floor(k.mesh.position.z / CELL));
     if (j >= 0) F[j] = LP.keyFaint;
   });
-  if (lamp.far && time - lamp.far.t < lamp.far.f) {
-    const j = edge(lamp.far.x, lamp.far.z);
-    if (j >= 0) F[j] = time - lamp.far.t < lamp.far.f * 0.3 ? LP.mon : LP.monFaint;
+  // monster close (straight line, walls don't matter): every wall in the window turns red and blinks
+  const md = Math.hypot(mon.pos.x - state.pos.x, mon.pos.z - state.pos.z) / CELL;
+  if (md <= LAMP_GLITCH) {
+    const on = Math.floor(time * 6) % 2 === 0;
+    for (let py = 1; py <= VIEW; py++) for (let px = 0; px < VIEW; px++) {
+      const x = pcx + px - LCX, z = pcz + py - LCY;
+      if (x >= 0 && z >= 0 && x < W && z < H && isWall(x, z)) F[py * LN + px] = on ? LP.red : LP.darkRed;
+      else if (Math.random() < 0.04) F[py * LN + px] = LP.darkRed;    // stray static
+    }
   }
   F[LCY * LN + LCX] = LP.pilot;
   // which way you face. Fixed map: a dim pixel in front of you (8 directions).
@@ -1097,10 +1103,12 @@ function drawLamp(time) {
   } else {
     F[(LCY + Math.round(fz)) * LN + LCX + Math.round(fx)] = LP.nose;
   }
-  // top row: noise; right column: how close the monster is
+  // too close: the whole maze area goes solid red
+  if (md <= LAMP_RED) for (let py = 1; py <= VIEW; py++) for (let px = 0; px < VIEW; px++) F[py * LN + px] = LP.red;
+  // top row: noise; right column: how close the monster is (straight line, through walls)
   const n = Math.round(Math.min(16, audio.level / 50 * 16));
   for (let x = 0; x < n; x++) { const db = (x + 1) / 16 * 50; F[x] = db > TUNE.SHOUT ? LP.red : db > TUNE.TALK ? LP.orange : LP.gauge; }
-  const c = Math.max(0, Math.min(15, 16 - state.path));
+  const c = Math.max(0, Math.min(15, Math.round(16 - md)));
   for (let k = 0; k < c; k++) F[(15 - k) * LN + 15] = k >= 10 ? LP.red : LP.darkRed;
 
   const u = lampEl.width / LN;
