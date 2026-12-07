@@ -304,7 +304,8 @@ camera.add(near);
 scene.add(camera);
 
 // ---------- the monster: tall, thin, no face. It is blind and only hears. ----------
-const skin = new THREE.MeshStandardMaterial({ color: 0x9a948a, roughness: 0.78, metalness: 0.0 });
+// faintly self-lit and outside the fog, so it shows up nearby even in the dark; the glow fades with distance (see glowMonster)
+const skin = new THREE.MeshStandardMaterial({ color: 0x9a948a, roughness: 0.78, metalness: 0.0, emissive: 0xc4bcae, emissiveIntensity: 0, fog: false });
 function limb(len, r0, r1) {
   const g = new THREE.CylinderGeometry(r0, r1, len, 7);
   g.translate(0, -len / 2, 0);         // pivot at the top
@@ -490,6 +491,15 @@ function stepMonster(dt, time) {
   neck.rotation.z = moving ? 0 : Math.sin(mon.look * 0.7) * 0.35;
   monster.position.set(mon.pos.x, Math.abs(sw) * 0.04, mon.pos.z);
   monster.rotation.y = mon.yaw;
+  glowMonster();
+}
+
+const SKIN = new THREE.Color(0x9a948a);
+function glowMonster() {
+  const d = Math.hypot(mon.pos.x - state.pos.x, mon.pos.z - state.pos.z);
+  const near = Math.max(0, Math.min(1, (16 - d) / 10));     // full within 6 m, gone by 16 m
+  skin.emissiveIntensity = 0.42 * near;
+  skin.color.copy(SKIN).multiplyScalar(Math.max(0.02, near));   // no fog on it, so fade it out by hand at a distance
 }
 
 // ---------- audio: microphone in, heartbeat and footsteps out ----------
