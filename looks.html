@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>look test</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #grain { position: fixed; inset: 0; pointer-events: none; opacity: .09; mix-blend-mode: overlay; }
+  #vig { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse 75% 80% at 50% 50%, transparent 55%, rgba(0,0,0,.65) 100%); }
+  #tag { position: fixed; left: 24px; top: 20px; font: 600 15px ui-monospace, Menlo, monospace; color: #e8e4da; letter-spacing: .12em; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas><canvas id="grain"></canvas><div id="vig"></div><div id="tag"></div>
+<script type="module">
+import * as THREE from 'three';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+
+// Three candidate looks for the pool version. Pick with ?look=A|B|C and ?shot=1|2
+const LOOKS = {
+  A: { name: 'A · FLOODED STATION', tile: '#d9e6df', grout: '#9fb3aa', band: '#3f9c94', floorT: '#b9c4bc', light: 0xd8fff0, fog: 0x0d2a24,
+       amb: 0x6f9c90, ambI: .5, water: .14, waterTint: 0x6fa89a, strip: true, sign: true, panelI: 6, expo: 1.0 },
+  B: { name: 'B · NIGHT POOL', tile: '#c9c79a', grout: '#8c8a62', band: '#5c6b3a', floorT: '#9c9a72', light: 0xf3f0c8, fog: 0x14160c,
+       amb: 0x6a6a46, ambI: .32, water: .05, waterTint: 0x4f5e3c, strip: false, sign: false, panelI: 4, expo: .9 },
+  C: { name: 'C · COLD CONCOURSE', tile: '#cfdbe6', grout: '#8ea3b5', band: '#2d5f8a', floorT: '#a9b8c6', light: 0xdbeaff, fog: 0x0a1624,
+       amb: 0x5a7896, ambI: .45, water: 0, waterTint: 0x2b4a66, strip: true, sign: true, panelI: 6, expo: 1.0 },
+};
+const q = new URLSearchParams(location.search), L = LOOKS[q.get('look') || 'A'], SHOT = q.get('shot') || '1';
+document.getElementById('tag').textContent = L.name;
+
+const renderer = new THREE.WebGLRenderer({ canvas: c, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = L.expo;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(L.fog);
+scene.fog = new THREE.FogExp2(L.fog, 0.075);
+const cam = new THREE.PerspectiveCamera(70, 1, 0.05, 80);
+
+// ---- textures drawn in code (no photos) ----
+const canvasTex = (w, h, draw, rx = 1, ry = 1) => {
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h; draw(cv.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+};
+const shade = (hex, k) => { const c = new THREE.Color(hex); c.multiplyScalar(k); return '#' + c.getHexString(); };
+// wall: one texture = 2 m wide x 2.6 m high, 12.5 cm tiles, an accent band at waist height, grime near the floor
+const wallTex = canvasTex(512, 666, (g, w, h) => {
+  g.fillStyle = L.grout; g.fillRect(0, 0, w, h);
+  const s = 32;
+  for (let y = 0; y < h; y += s) for (let x = 0; x < w; x += s) {
+    const row = Math.floor((h - y) / s), band = row === 8 || (L.band && row === 9 && x % 128 < 64 && L === LOOKS.A);
+    g.fillStyle = shade(band ? L.band : L.tile, 0.93 + Math.random() * 0.1);
+    g.fillRect(x + 1.5, y + 1.5, s - 3, s - 3);
+  }
+  const grd = g.createLinearGradient(0, h, 0, h * 0.55); grd.addColorStop(0, 'rgba(40,45,30,.55)'); grd.addColorStop(1, 'rgba(40,45,30,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 18; i++) { g.fillStyle = `rgba(60,55,40,${Math.random() * .12})`; g.fillRect(Math.random() * w, h * .6 + Math.random() * h * .4, 2 + Math.random() * 3, 20 + Math.random() * 80); }
+});
+const floorTex = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = shade(L.floorT, .7); g.fillRect(0, 0, w, h);
+  const s = 64; for (let y = 0; y < h; y += s) for (let x = 0; x < w; x += s) { g.fillStyle = shade(L.floorT, .9 + Math.random() * .12); g.fillRect(x + 2, y + 2, s - 4, s - 4); }
+}, 8, 30);
+const ceilTex = canvasTex(256, 256, (g, w, h) => { g.fillStyle = '#3a3e3a'; g.fillRect(0, 0, w, h); g.strokeStyle = '#262826'; g.lineWidth = 4; g.strokeRect(0, 0, w, h); }, 4, 16);
+
+// ---- the set: a 2 m corridor, 14 m long, opening into a 10 x 10 m tiled room with a sunken pool ----
+const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: .35, metalness: 0 });
+const add = (geo, mat, x, y, z, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; scene.add(m); return m; };
+const H = 2.6;
+const wall = (x, z, len, ry) => { const t = wallTex.clone(); t.needsUpdate = true; t.repeat.set(len / 2, 1);
+  return add(new THREE.PlaneGeometry(len, H), new THREE.MeshStandardMaterial({ map: t, roughness: .35 }), x, H / 2, z, ry); };
+wall(-1, -7, 14, Math.PI / 2); wall(1, -7, 14, -Math.PI / 2);              // corridor sides (z 0 .. -14)
+wall(0, -24, 10, 0);                                                          // room back
+wall(-5, -19, 10, Math.PI / 2); wall(5, -19, 10, -Math.PI / 2);              // room sides
+wall(-3, -14, 4, 0).rotation.y = Math.PI; wall(3, -14, 4, 0).rotation.y = Math.PI; // room front, either side of the opening
+const floor = add(new THREE.PlaneGeometry(10, 40), new THREE.MeshStandardMaterial({ map: floorTex, roughness: L.water ? .15 : .25 }), 0, 0, -10);
+floor.rotation.x = -Math.PI / 2;
+const ceil = add(new THREE.PlaneGeometry(10, 40), new THREE.MeshStandardMaterial({ map: ceilTex, roughness: .9 }), 0, H, -10);
+ceil.rotation.x = Math.PI / 2;
+
+// sunken pool in the room: dark tile walls going down, ladder, water surface
+const poolMat = new THREE.MeshStandardMaterial({ color: shade(L.band, .8), roughness: .4 });
+add(new THREE.BoxGeometry(6, .02, 5), new THREE.MeshStandardMaterial({ color: shade(L.band, .35) }), 0, -1.2, -20);
+const ladderMat = new THREE.MeshStandardMaterial({ color: 0xcfd4d2, metalness: .9, roughness: .25 });
+for (const x of [-.25, .25]) { const r = add(new THREE.TorusGeometry(.3, .025, 8, 16, Math.PI), ladderMat, 1.5 + x, .5, -17.6, Math.PI / 2); }
+// railings along the corridor
+for (const x of [-.94, .94]) { const r = add(new THREE.CylinderGeometry(.025, .025, 14, 8), ladderMat, x, .9, -7); r.rotation.x = Math.PI / 2;
+  for (let z = -1; z > -14; z -= 3) add(new THREE.CylinderGeometry(.02, .02, .2, 6), ladderMat, x + Math.sign(x) * .03, .85, z).rotation.z = Math.PI / 2; }
+// yellow tactile strip
+if (L.strip) { const s = add(new THREE.PlaneGeometry(.3, 14), new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: .6 }), .35, .004, -7); s.rotation.x = -Math.PI / 2; }
+
+// ceiling light panels: a glowing box + a real light every 3.5 m
+const panelMat = new THREE.MeshBasicMaterial({ color: L.light });
+const lightsAt = [[0, -2], [0, -6], [0, -10], [-2.5, -17], [2.5, -17], [-2.5, -22], [2.5, -22]];
+lightsAt.forEach(([x, z], i) => {
+  add(new THREE.BoxGeometry(x ? 1.2 : .5, .04, x ? .6 : 1.2), panelMat, x, H - .02, z);
+  const l = new THREE.PointLight(L.light, L.panelI * (i === 2 ? .15 : 1), 9, 1.4); l.position.set(x, H - .15, z); scene.add(l);
+});
+scene.add(new THREE.HemisphereLight(L.amb, 0x101010, L.ambI));
+
+// exit sign: drawn pictogram, not a copy of any real sign
+if (L.sign) {
+  const st = canvasTex(512, 160, (g, w, h) => {
+    g.fillStyle = '#10c79a'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#fff'; g.font = 'bold 64px sans-serif'; g.fillText('←', 30, 104);
+    g.fillRect(190, 24, 90, 112); g.fillStyle = '#10c79a';
+    g.beginPath(); g.arc(240, 48, 11, 0, 7); g.fill(); g.lineWidth = 12; g.strokeStyle = '#10c79a'; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(232, 64); g.lineTo(222, 96); g.lineTo(248, 122); g.moveTo(222, 96); g.lineTo(204, 120); g.moveTo(230, 72); g.lineTo(256, 84); g.moveTo(230, 72); g.lineTo(208, 80); g.stroke();
+    g.fillStyle = '#fff'; g.font = 'bold 40px sans-serif'; g.fillText('비상구', 310, 78); g.font = 'bold 26px sans-serif'; g.fillText('EXIT', 330, 118);
+  });
+  const sg = add(new THREE.BoxGeometry(1.3, .4, .08), [0, 0, 0, 0, new THREE.MeshBasicMaterial({ map: st }), 0].map(m => m || new THREE.MeshBasicMaterial({ color: 0x0a7d60 })), 0, H - .35, -9);
+  const gl = new THREE.PointLight(0x18e0b0, 1.2, 4, 1.5); gl.position.set(0, H - .5, -8.6); scene.add(gl);
+}
+
+// water: a mirror at ankle height, tinted, with moving glints on top
+let glint;
+if (L.water) {
+  const mirror = new Reflector(new THREE.PlaneGeometry(10, 40), { textureWidth: 1024, textureHeight: 1024, color: L.waterTint, clipBias: .003 });
+  mirror.rotation.x = -Math.PI / 2; mirror.position.set(0, L.water, -10); scene.add(mirror);
+  const veil = add(new THREE.PlaneGeometry(10, 40), new THREE.MeshBasicMaterial({ color: L.waterTint, transparent: true, opacity: .28, depthWrite: false }), 0, L.water + .002, -10);
+  veil.rotation.x = -Math.PI / 2;
+  const gt = canvasTex(512, 512, (g, w, h) => { g.clearRect(0, 0, w, h); g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 2;
+    for (let i = 0; i < 160; i++) { const x = Math.random() * w, y = Math.random() * h, r = 4 + Math.random() * 14; g.beginPath(); g.arc(x, y, r, Math.random() * 3, Math.random() * 3 + 1.2); g.stroke(); } }, 4, 16);
+  gt.colorSpace = THREE.NoColorSpace;
+  glint = add(new THREE.PlaneGeometry(10, 40), new THREE.MeshBasicMaterial({ map: gt, transparent: true, opacity: .22, blending: THREE.AdditiveBlending, depthWrite: false }), 0, L.water + .004, -10);
+  glint.rotation.x = -Math.PI / 2;
+}
+
+// camera spots
+if (SHOT === '1') { cam.position.set(-.25, 1.55, -.6); cam.lookAt(.1, 1.25, -14); }
+else { cam.position.set(-3.6, 1.55, -15.5); cam.lookAt(2, .6, -21); }
+
+// grain
+const gc = document.getElementById('grain'), gg = gc.getContext('2d'); gc.width = 320; gc.height = 200;
+function grain() { const id = gg.createImageData(320, 200); for (let i = 0; i < id.data.length; i += 4) { const v = Math.random() * 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; id.data[i + 3] = 255; } gg.putImageData(id, 0, 0); }
+function size() { renderer.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }
+addEventListener('resize', size); size();
+renderer.setAnimationLoop(t => { if (glint) glint.material.map.offset.set(Math.sin(t / 2100) * .05, t / 9000); grain(); renderer.render(scene, cam); });
+</script>
+</body>
+</html>
