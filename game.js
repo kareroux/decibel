@@ -810,6 +810,26 @@ const mapBox = document.getElementById('dbg-map');
 mapBox.onchange = () => mapCanvas.classList.toggle('on', mapBox.checked);
 document.getElementById('dbg-resume').onclick = resume;
 document.getElementById('dbg-restart').onclick = () => { reset(); resume(); };
+// skip ahead: start over, then pick up the first n keys as if you'd walked to them (you stand at the last one)
+function skipTo(n) {
+  reset();
+  for (let i = 0; i < n; i++) {
+    const k = keys[i];
+    k.got = true;
+    scene.remove(k.mesh);
+    state.got++;
+    state.check = cellOf(k.mesh.position);
+  }
+  if (n) {
+    const p = cellCenter(...state.check);
+    state.pos.set(p.x, 0, p.z);
+    resetMonster(spawnNear(state.check, TUNE.RESPAWN_STEPS));
+  }
+  if (state.got === keys.length) { exitMat.emissiveIntensity = 2.2; clunk(); }
+  updateHud();
+  resume();
+}
+for (const n of [1, 2, 3]) document.getElementById('dbg-skip' + n).onclick = () => skipTo(n);
 document.getElementById('dbg-test').onclick = () => {
   initAudio();
   const t = audio.ctx.currentTime + 0.1;

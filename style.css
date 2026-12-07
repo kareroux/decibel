@@ -118,7 +118,7 @@ html, body {
 #menu input { accent-color: #d8261f; width: 16px; height: 16px; margin: 0; }
 #menu label.range input { width: 100px; height: auto; }
 #menu label.range span { width: 2ch; text-align: right; }
-#menu .btns { display: flex; gap: 10px; margin-top: 12px; }
+#menu .btns { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
 #menu button {
   font: inherit;
   letter-spacing: 0.15em;
