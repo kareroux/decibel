@@ -18,16 +18,21 @@ const MOUSE = 0.0022;
 const TUNE = {
   TALK: 12,         // the monster can hear you from here
   SHOUT: 30,        // carries much further
-  SHARPER_PER_KEY: 1.5,
-  WANDER: 1.2,      // m/s
-  DRIFT: 0.35,      // while wandering, how often it heads toward its rough guess of where you are (weak on purpose)
-  GUESS_SPREAD: 8,  // cells: how rough that guess is
+  GUESS_SPREAD: 8,  // cells: how rough its guess of where you are is
   GUESS_EVERY: 7,   // seconds between new guesses
-  HUNT: 2.2,
-  RUSH: 3.3,        // after a shout
   CATCH: 0.85,      // m
-  DREAD: 9,         // cells: heartbeat and darkening start here
+  DREAD: 10,        // cells: heartbeat speeds up and the frame darkens from here
+  SPAWN_STEPS: 10,  // it starts this many steps from you, so you know it's there
+  RESPAWN_STEPS: 14,// after it catches you, it is put back this far from your checkpoint
 };
+// the monster changes with the keys found. deaf: dB added to the sound it needs to hear you.
+// speeds in m/s (your walk is 2.4, run 4.2). drift: how often it heads toward its rough guess of you.
+const PHASES = [
+  { deaf: 10, wander: 0.9, hunt: 1.6, rush: 2.0, drift: 0.45 },  // no keys: hard of hearing, slower than your walk
+  { deaf: 0,  wander: 1.2, hunt: 2.2, rush: 3.3, drift: 0.35 },  // 1-2 keys
+  { deaf: -8, wander: 1.8, hunt: 3.6, rush: 3.9, drift: 0.6 },   // all keys: very sensitive, just under your run
+];
+const phase = () => PHASES[state.got === 0 ? 0 : state.got < keys.length ? 1 : 2];
 
 // debug menu settings (Esc), kept in this browser
 const DBG = { cute: false, scare: true, lamp: false, lit: false, sens: 5 };
@@ -155,7 +160,7 @@ const outline = (() => {
   return { mat: m, glow: 0 };
 })();
 function updateOutline(dt, lvl) {
-  const talk = TUNE.TALK - TUNE.SHARPER_PER_KEY * state.got;
+  const talk = TUNE.TALK;
   if (lvl >= talk) outline.glow = Math.max(outline.glow, lvl >= TUNE.SHOUT ? 1 : 0.6);
   else outline.glow = Math.max(0, outline.glow - dt / 1.5);       // fades over 1.5 s, like the lamp trail
   outline.mat.opacity = 0.22 * outline.glow;
@@ -293,7 +298,8 @@ function updateCubbyLights(dt, time) {
 }
 
 // ---------- lights ----------
-scene.add(new THREE.AmbientLight(0xffffff, 0.03));
+const ambient = new THREE.AmbientLight(0xfff4e0, 0.03);
+scene.add(ambient);
 const TORCH = 8.5;
 const torch = new THREE.SpotLight(0xfff1d6, TORCH, 6.6, Math.PI / 5, 0.55, 1.6);
 camera.add(torch);
@@ -355,19 +361,18 @@ const mon = {
   pause: 0, linger: 0, rush: false, yaw: 0, gait: 0, look: 0, stepAt: 0,
   pos: new THREE.Vector3(),
 };
-// start it far from the pilot, in a corridor
-// spawn it a fixed walk from the start: close enough to matter early, not in sight
-const SPAWN_STEPS = 34;
-const MSTART = (() => {
-  const d = bfs(startCell[0], startCell[1], monsterFloor);
+// a corridor cell a given walk away from a cell
+function spawnNear(from, steps) {
+  const d = bfs(from[0], from[1], monsterFloor);
   let best = null, bestGap = 1e9;
   for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
     if (MAP[z][x] !== '.' || d[z * W + x] < 0) continue;
-    const gap = Math.abs(d[z * W + x] - SPAWN_STEPS) * 100 - Math.hypot(x - startCell[0], z - startCell[1]);  // prefer far as the crow flies
+    const gap = Math.abs(d[z * W + x] - steps) * 100 - Math.hypot(x - from[0], z - from[1]);  // prefer far as the crow flies
     if (gap < bestGap) { bestGap = gap; best = [x, z]; }
   }
   return best || [W - 2, 1];
-})();
+}
+const MSTART = spawnNear(startCell, TUNE.SPAWN_STEPS);
 
 // it never knows exactly where you are, but it drifts toward a rough guess, refreshed every few seconds
 let guess = null, guessDist = null, guessT = 0;
@@ -389,10 +394,10 @@ function updateGuess(dt) {
   if (guessT <= 0 || there) { guessT = TUNE.GUESS_EVERY * (0.7 + Math.random() * 0.6); setGuess(roughGuess()); }
 }
 
-function resetMonster() {
+function resetMonster(at = MSTART) {
   guess = null; guessT = 3;
-  Object.assign(mon, { c: [...MSTART], n: null, prev: null, t: 0, mode: 'wander', target: null, pause: 1.5, linger: 0, rush: false });
-  mon.pos.copy(cellCenter(...MSTART));
+  Object.assign(mon, { c: [...at], n: null, prev: null, t: 0, mode: 'wander', target: null, pause: 3, linger: 0, rush: false });
+  mon.pos.copy(cellCenter(...at));
   neck.rotation.set(0.45, 0, 0);
 }
 
@@ -410,7 +415,7 @@ function chooseNext() {
   const opts = N4.map(([dx, dz]) => [x + dx, z + dz]).filter(([a, b]) => monsterFloor(a, b));
   const fwd = opts.filter(([a, b]) => !(mon.prev && a === mon.prev[0] && b === mon.prev[1]));
   const pool = fwd.length ? fwd : opts;
-  if (guess && guessDist && Math.random() < TUNE.DRIFT) {
+  if (guess && guessDist && Math.random() < phase().drift) {
     const closer = pool.filter(([a, b]) => guessDist[b * W + a] >= 0 && guessDist[b * W + a] < guessDist[z * W + x]);
     if (closer.length) return closer[Math.floor(Math.random() * closer.length)];
   }
@@ -436,7 +441,7 @@ function soundCell() {
 let lastHeard = 0;
 function hear(level, time) {
   if (time - lastHeard < 0.3) return;
-  if (level < TUNE.TALK - TUNE.SHARPER_PER_KEY * state.got) return;
+  if (level < TUNE.TALK + phase().deaf) return;
   // it hears every sound loud enough to ping the lamp, from anywhere. Only staying under that loses it.
   const shout = level >= TUNE.SHOUT;
   lastHeard = time;
@@ -458,7 +463,7 @@ function stepMonster(dt, time) {
 
   if (moving) {
     if (!mon.n) mon.n = chooseNext();
-    const speed = mon.mode === 'hunt' ? (mon.rush ? TUNE.RUSH : TUNE.HUNT) : TUNE.WANDER;
+    const P = phase(), speed = mon.mode === 'hunt' ? (mon.rush ? P.rush : P.hunt) : P.wander;
     if (mon.n) {
       mon.t += speed * dt / CELL;
       while (mon.t >= 1 && mon.n) {
@@ -605,7 +610,8 @@ function heartbeat(dread) {
   const ctx = audio.ctx;
   if (!ctx) return;
   // always beating: a slow quiet pulse that speeds up and gets louder as it gets close
-  const bpm = 58 + 92 * dread, vol = 0.1 + 0.55 * dread;
+  // calm 52 bpm when it's far, about 75 when it's nearby, racing up close
+  const bpm = 52 + 28 * dread + 75 * dread ** 3, vol = 0.035 + 0.11 * dread + 0.45 * dread ** 3;
   if (audio.nextBeat < ctx.currentTime - 0.1) audio.nextBeat = ctx.currentTime + 0.05;
   if (ctx.currentTime > audio.nextBeat - 0.05) {
     const t = audio.nextBeat;
@@ -640,6 +646,18 @@ function footstep(vol) {
   f.type = 'lowpass'; f.frequency.value = 260;
   g.gain.value = vol;
   s.connect(f).connect(g).connect(audio.panner);
+  s.start();
+}
+
+function clunk() {
+  const ctx = audio.ctx;
+  if (!ctx) return;
+  if (DBG.cute) { meow(ctx.currentTime, 0.6, 0.5, 600); return; }
+  const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  s.buffer = audio.noise; s.playbackRate.value = 0.35;
+  f.type = 'lowpass'; f.frequency.value = 220;
+  g.gain.value = 1.4;
+  s.connect(f).connect(g).connect(audio.master);
   s.start();
 }
 
@@ -684,7 +702,7 @@ function placeListener() {
 // ---------- state ----------
 const state = {
   playing: false, yaw: 0, pitch: 0, pos: new THREE.Vector3(), bob: 0,
-  t0: 0, got: 0, over: false, dread: 0, distT: 0, path: 99, scare: 0,
+  t0: 0, got: 0, over: false, dread: 0, distT: 0, path: 99, scare: 0, caught: false, bq: 0, grace: 0, check: null, lights: 0,
 };
 
 function reset() {
@@ -696,6 +714,9 @@ function reset() {
   state.over = false;
   state.dread = 0;
   state.scare = 0;
+  state.caught = false; state.bq = 0; state.grace = 0; state.lights = 0;
+  state.check = [...startCell];
+  if (typeof ambient !== 'undefined') ambient.intensity = 0.03;
   lampReset();
   state.t0 = performance.now();
   placeKeys();
@@ -792,14 +813,24 @@ function applyDbg() {
   lampEl.classList.toggle('on', DBG.lamp);
 }
 
-// caught: jumpscare first (if on), then the end screen
+// caught: jumpscare (if on) with BE QUIET, then back to the last key you picked up (or the start)
+const bqEl = document.getElementById('bequiet');
 function caught() {
-  if (state.over) return;
-  state.over = true;
-  sting();
-  if (!DBG.scare) { finish('CAUGHT'); return; }
-  state.scare = 1.15;
+  if (state.caught || state.over || state.grace > 0) return;
+  state.caught = true;
   state.playing = false;
+  sting();
+  bqEl.hidden = false;
+  if (DBG.scare) state.scare = 1.15; else state.bq = 1.3;
+}
+function respawn() {
+  const p = cellCenter(...state.check);
+  state.pos.set(p.x, 0, p.z);
+  resetMonster(spawnNear(state.check, TUNE.RESPAWN_STEPS));
+  state.caught = false; state.scare = 0; state.bq = 0; state.grace = 2.5;
+  state.dread = 0; lampReset();
+  state.playing = true;
+  setTimeout(() => { bqEl.hidden = true; }, 700);
 }
 function jumpscare(dt) {
   state.scare -= dt;
@@ -815,7 +846,7 @@ function jumpscare(dt) {
   darkEl.style.opacity = '0';
   torch.intensity = TORCH * (Math.random() < 0.3 ? 0.2 : 1.2);
   near.intensity = 0.8;
-  if (state.scare <= 0) { state.scare = 0; finish('CAUGHT'); }
+  if (state.scare <= 0) respawn();
 }
 
 function finish(title) {
@@ -878,7 +909,8 @@ function checkPickups(time) {
       k.got = true;
       scene.remove(k.mesh);
       state.got++;
-      if (state.got === keys.length) exitMat.emissiveIntensity = 2.2;
+      state.check = cellOf(k.mesh.position);     // you come back here if it catches you
+      if (state.got === keys.length) { exitMat.emissiveIntensity = 2.2; clunk(); }
       updateHud();
     }
   }
@@ -912,6 +944,7 @@ const lampEl = document.getElementById('lamp');
 const lg = lampEl.getContext('2d');
 const LN = 16, VIEW = 15, LCX = 7, LCY = 8, REACH = 11, TRAIL = 1.5, PING_SPEED = 14;
 const LP = {
+  path: [45, 0, 80],
   wall: [[0, 34, 56], [0, 100, 150], [70, 200, 255]], pilot: [255, 255, 255], mon: [255, 0, 0], monFaint: [50, 0, 0],
   key: [255, 180, 0], keyFaint: [60, 40, 0], exit: [255, 0, 255], exitFaint: [60, 0, 60], open: [0, 255, 60],
   ping: [0, 26, 30], gauge: [60, 60, 60], orange: [255, 80, 0], red: [255, 0, 0], darkRed: [120, 0, 0],
@@ -921,7 +954,7 @@ function lampReset() { lamp.far = null; lamp.hit.fill(-99); lamp.fade.fill(TRAIL
 lampReset();
 
 function lampTick(dt, time, lvl) {
-  const heard = lvl >= TUNE.TALK - TUNE.SHARPER_PER_KEY * state.got;
+  const heard = lvl >= TUNE.TALK;
   if (heard && time - lamp.last > 1.2) {
     lamp.last = time;
     const [x, z] = cellOf(state.pos);
@@ -954,6 +987,26 @@ function drawLamp(time) {
     if (x < 0 || z < 0 || x >= W || z >= H) continue;
     if (isWall(x, z)) { const s = stage(z * W + x); if (s) F[py * LN + px] = LP.wall[s - 1]; continue; }
     for (const P of lamp.pings) { const d = Math.hypot(x - P.x, z - P.z); if (d <= P.r && d > P.r - 1.1 && d <= REACH) F[py * LN + px] = LP.ping; }
+  }
+  // after the last key: the shortest way to the exit, in faint purple where a ping has lit it
+  if (state.got === keys.length) {
+    if (!lamp.toExit || time - lamp.toExitT > 0.3) {
+      lamp.toExitT = time;
+      const d = bfs(exitCell[0], exitCell[1], anyFloor), path = new Set();
+      let [x, z] = [pcx, pcz];
+      for (let i = 0; i < 400 && d[z * W + x] > 0; i++) {
+        path.add(z * W + x);
+        let nx = x, nz = z;
+        for (const [ax, az] of N4) { const v = d[(z + az) * W + x + ax]; if (v >= 0 && v < d[nz * W + nx]) { nx = x + ax; nz = z + az; } }
+        if (nx === x && nz === z) break;
+        x = nx; z = nz;
+      }
+      lamp.toExit = path;
+    }
+    for (const i of lamp.toExit) {
+      const j = at(i % W, Math.floor(i / W));
+      if (j >= 0 && stage(i) && !(i % W === pcx && Math.floor(i / W) === pcz)) F[j] = LP.path;
+    }
   }
   keys.forEach(k => {
     if (k.got) return;
@@ -1062,6 +1115,9 @@ function frame(now) {
   const lvl = readMic(dt);
   if (state.scare > 0) {
     jumpscare(dt);
+  } else if (state.bq > 0) {
+    state.bq -= dt;
+    if (state.bq <= 0) respawn();
   } else if (state.playing) {
     step(dt);
     if (audio.mic !== 'cal') hear(lvl, time);
@@ -1074,10 +1130,17 @@ function frame(now) {
     // inside a lit key room the fog lifts so the whole room is visible
     { const [cx, cz] = cellOf(state.pos), lit = 'rK'.includes(MAP[cz][cx]);
       const k = Math.min(1, dt * 2.5);
-      scene.fog.near += ((lit ? 4 : 1.3) - scene.fog.near) * k;
-      scene.fog.far += ((lit ? 16 : 7.6) - scene.fog.far) * k; }
+      const on = state.lights;           // after the last key the lights come on everywhere
+      scene.fog.near += ((lit ? 4 : 1.3 + 2.7 * on) - scene.fog.near) * k;
+      scene.fog.far += ((lit ? 16 : 7.6 + 8 * on) - scene.fog.far) * k; }
+    if (state.got === keys.length && state.lights < 1) {
+      state.lights = Math.min(1, state.lights + dt / 1.6);
+      const flicker = state.lights < 1 && Math.random() < 0.5 ? 0.2 : 1;   // they stutter on
+      ambient.intensity = (0.03 + 0.5 * state.lights) * flicker;
+    }
+    if (state.grace > 0) state.grace -= dt;
     updateGuess(dt);
-    if (Math.hypot(mon.pos.x - state.pos.x, mon.pos.z - state.pos.z) < TUNE.CATCH && !state.over) caught();
+    if (Math.hypot(mon.pos.x - state.pos.x, mon.pos.z - state.pos.z) < TUNE.CATCH) caught();
     clockEl.textContent = fmt(now - state.t0);
   } else if (!state.over) {
     camera.position.set(state.pos.x, EYE, state.pos.z);

@@ -130,6 +130,22 @@ html, body {
 }
 #menu button:hover { background: rgba(232, 228, 218, 0.1); }
 
+/* caught */
+#bequiet {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  font-size: 64px;
+  font-weight: 700;
+  letter-spacing: 0.35em;
+  color: #e8261f;
+  text-shadow: 0 0 18px rgba(232, 38, 31, 0.6);
+}
+#bequiet[hidden] { display: none; }
+
 /* overlays */
 #start, #end {
   position: fixed;
