@@ -29,8 +29,14 @@ const TUNE = {
 };
 
 // debug menu settings (Esc), kept in this browser
-const DBG = { cute: false, scare: true, lamp: false, lit: false };
+const DBG = { cute: false, scare: true, lamp: false, lit: false, sens: 5 };
 try { Object.assign(DBG, JSON.parse(localStorage.getItem('decibel-debug') || '{}')); } catch (_) {}
+// sensitivity 1-10: how loud you have to be before the lamp pings and the monster hears (higher = quieter sounds count)
+function applySens() {
+  TUNE.TALK = 6 + (10 - DBG.sens) * 3;
+  TUNE.SHOUT = TUNE.TALK + 18;
+}
+applySens();
 const saveDbg = () => { try { localStorage.setItem('decibel-debug', JSON.stringify(DBG)); } catch (_) {} };
 
 const isWall = (gx, gz) => gx < 0 || gz < 0 || gx >= W || gz >= H || MAP[gz][gx] === '#';
@@ -635,6 +641,9 @@ for (const k of ['cute', 'scare', 'lamp', 'lit']) {
   el.checked = DBG[k];
   el.onchange = () => { DBG[k] = el.checked; saveDbg(); applyDbg(); };
 }
+const sensEl = document.getElementById('dbg-sens'), sensOut = document.getElementById('dbg-sens-v');
+sensEl.value = DBG.sens; sensOut.textContent = DBG.sens;
+sensEl.oninput = () => { DBG.sens = +sensEl.value; sensOut.textContent = DBG.sens; applySens(); saveDbg(); };
 const mapBox = document.getElementById('dbg-map');
 mapBox.onchange = () => mapCanvas.classList.toggle('on', mapBox.checked);
 document.getElementById('dbg-resume').onclick = resume;
@@ -840,8 +849,8 @@ function drawLamp(time) {
   }
   F[LCY * LN + LCX] = LP.pilot;
   // top row: noise; right column: how close the monster is
-  const n = Math.round(Math.min(16, audio.level / 40 * 16));
-  for (let x = 0; x < n; x++) { const db = (x + 1) / 16 * 40; F[x] = db > TUNE.SHOUT ? LP.red : db > TUNE.TALK ? LP.orange : LP.gauge; }
+  const n = Math.round(Math.min(16, audio.level / 50 * 16));
+  for (let x = 0; x < n; x++) { const db = (x + 1) / 16 * 50; F[x] = db > TUNE.SHOUT ? LP.red : db > TUNE.TALK ? LP.orange : LP.gauge; }
   const c = Math.max(0, Math.min(15, 16 - state.path));
   for (let k = 0; k < c; k++) F[(15 - k) * LN + 15] = k >= 10 ? LP.red : LP.darkRed;
 
@@ -870,9 +879,9 @@ function updateHud() {
 }
 function drawMeter() {
   micEl.textContent = { off: 'MIC', cal: 'CAL', on: 'MIC', none: 'NO MIC' }[audio.mic];
-  const n = Math.round(Math.min(SEGS, audio.level / 40 * SEGS));
+  const n = Math.round(Math.min(SEGS, audio.level / 50 * SEGS));
   segs.forEach((s, i) => {
-    const db = (i + 1) / SEGS * 40;
+    const db = (i + 1) / SEGS * 50;
     s.className = i < n ? (db > TUNE.SHOUT ? 'hi' : db > TUNE.TALK ? 'mid' : 'lo') : '';
   });
 }
