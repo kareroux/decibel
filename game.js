@@ -18,12 +18,10 @@ const MOUSE = 0.0022;
 const TUNE = {
   TALK: 12,         // the monster can hear you from here
   SHOUT: 30,        // carries much further
-  HEAR_TALK: 12,
-  HEAR_SHOUT: 26,
   SHARPER_PER_KEY: 1.5,
   WANDER: 1.2,      // m/s
-  DRIFT: 0.6,       // while wandering, how often it heads toward its rough guess of where you are
-  GUESS_SPREAD: 5,  // cells: how rough that guess is
+  DRIFT: 0.35,      // while wandering, how often it heads toward its rough guess of where you are (weak on purpose)
+  GUESS_SPREAD: 8,  // cells: how rough that guess is
   GUESS_EVERY: 7,   // seconds between new guesses
   HUNT: 2.2,
   RUSH: 3.3,        // after a shout
@@ -438,9 +436,8 @@ let lastHeard = 0;
 function hear(level, time) {
   if (time - lastHeard < 0.3) return;
   if (level < TUNE.TALK - TUNE.SHARPER_PER_KEY * state.got) return;
+  // it hears every sound loud enough to ping the lamp, from anywhere. Only staying under that loses it.
   const shout = level >= TUNE.SHOUT;
-  const dist = Math.hypot(mon.pos.x - state.pos.x, mon.pos.z - state.pos.z) / CELL;
-  if (dist > (shout ? TUNE.HEAR_SHOUT : TUNE.HEAR_TALK)) return;
   lastHeard = time;
   // noise from inside a cubby while it stands at the mouth: it reaches in
   const [px, pz] = cellOf(state.pos), mouth = soundCell();
@@ -448,7 +445,6 @@ function hear(level, time) {
     caught(); return;
   }
   mon.target = mouth;
-  setGuess(mouth); guessT = TUNE.GUESS_EVERY;   // afterwards it keeps drifting around where it last heard you
   mon.mode = 'hunt';
   mon.rush = shout;
   mon.pause = 0;
