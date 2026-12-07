@@ -1022,7 +1022,7 @@ function lampTick(dt, time, lvl) {
   lamp.pings = lamp.pings.filter(P => P.r < REACH);
 }
 
-const LAMP_GLITCH = 6, LAMP_RED = 2.5;   // cells, straight line
+const LAMP_GLITCH = 7, LAMP_FLASH = 4.5, LAMP_RED = 2.5;   // cells, straight line
 function drawLamp(time) {
   if (!DBG.lamp) return;
   const F = new Array(LN * LN).fill(null);
@@ -1103,8 +1103,9 @@ function drawLamp(time) {
   } else {
     F[(LCY + Math.round(fz)) * LN + LCX + Math.round(fx)] = LP.nose;
   }
-  // too close: the whole maze area goes solid red
-  if (md <= LAMP_RED) for (let py = 1; py <= VIEW; py++) for (let px = 0; px < VIEW; px++) F[py * LN + px] = LP.red;
+  // too close: the whole maze area flashes red; right on top of you it stays solid red
+  const flash = md <= LAMP_FLASH && Math.floor(time * 5) % 2 === 0;
+  if (md <= LAMP_RED || flash) for (let py = 1; py <= VIEW; py++) for (let px = 0; px < VIEW; px++) F[py * LN + px] = LP.red;
   // top row: noise; right column: how close the monster is (straight line, through walls)
   const n = Math.round(Math.min(16, audio.level / 50 * 16));
   for (let x = 0; x < n; x++) { const db = (x + 1) / 16 * 50; F[x] = db > TUNE.SHOUT ? LP.red : db > TUNE.TALK ? LP.orange : LP.gauge; }
