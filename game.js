@@ -263,7 +263,7 @@ const cubbyLamps = [];
     const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.3, 4), capMat);
     cord.position.set(ctr.x, 2.45, ctr.z);
     const h = new THREE.Sprite(haloMat); h.scale.set(2.2, 2.2, 1); h.position.set(ctr.x, 2.25, ctr.z);
-    const light = new THREE.PointLight(0xcfffe8, 2.2, 9, 1.4); light.position.set(ctr.x, 2.0, ctr.z);
+    const light = new THREE.PointLight(0xcfffe8, 14, 11, 1.1); light.position.set(ctr.x, 2.1, ctr.z);
     scene.add(tube, cord, h, light);
     // a lamp outside each doorway, on the corridor wall beside it
     const ring = [];
@@ -593,8 +593,9 @@ function thump(t, f, vol) {
 
 function heartbeat(dread) {
   const ctx = audio.ctx;
-  if (!ctx || dread <= 0.02) { if (ctx) audio.nextBeat = Math.max(audio.nextBeat, ctx.currentTime); return; }
-  const bpm = 58 + 92 * dread, vol = 0.12 + 0.55 * dread;
+  if (!ctx) return;
+  // always beating: a slow quiet pulse that speeds up and gets louder as it gets close
+  const bpm = 58 + 92 * dread, vol = 0.1 + 0.55 * dread;
   if (audio.nextBeat < ctx.currentTime - 0.1) audio.nextBeat = ctx.currentTime + 0.05;
   if (ctx.currentTime > audio.nextBeat - 0.05) {
     const t = audio.nextBeat;
@@ -1060,6 +1061,11 @@ function frame(now) {
     dread(dt);
     lampTick(dt, time, lvl);
     updateOutline(dt, lvl);
+    // inside a lit key room the fog lifts so the whole room is visible
+    { const [cx, cz] = cellOf(state.pos), lit = 'rK'.includes(MAP[cz][cx]);
+      const k = Math.min(1, dt * 2.5);
+      scene.fog.near += ((lit ? 4 : 1.3) - scene.fog.near) * k;
+      scene.fog.far += ((lit ? 16 : 7.6) - scene.fog.far) * k; }
     updateGuess(dt);
     if (Math.hypot(mon.pos.x - state.pos.x, mon.pos.z - state.pos.z) < TUNE.CATCH && !state.over) caught();
     clockEl.textContent = fmt(now - state.t0);
