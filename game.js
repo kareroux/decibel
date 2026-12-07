@@ -18,10 +18,13 @@ const MOUSE = 0.0022;
 const TUNE = {
   TALK: 12,         // the monster can hear you from here
   SHOUT: 30,        // carries much further
-  HEAR_TALK: 8,
-  HEAR_SHOUT: 20,
+  HEAR_TALK: 12,
+  HEAR_SHOUT: 26,
   SHARPER_PER_KEY: 1.5,
-  WANDER: 1.0,      // m/s
+  WANDER: 1.2,      // m/s
+  DRIFT: 0.6,       // while wandering, how often it heads toward its rough guess of where you are
+  GUESS_SPREAD: 5,  // cells: how rough that guess is
+  GUESS_EVERY: 7,   // seconds between new guesses
   HUNT: 2.2,
   RUSH: 3.3,        // after a shout
   CATCH: 0.85,      // m
@@ -130,6 +133,36 @@ const walls = new THREE.InstancedMesh(wallGeo, wallMat, wallCount);
   }
 }
 scene.add(walls);
+
+// faint blue outlines on the wall edges, lit up by your own sound so you can get your bearings
+const outline = (() => {
+  const pts = [], e = 0.012, h0 = 0.01, h1 = WALL_H - 0.01;
+  for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
+    if (MAP[z][x] !== '#') continue;
+    for (const [dx, dz] of N4) {
+      if (isWall(x + dx, z + dz)) continue;
+      // the face of this wall block that looks onto open floor
+      const cx = (x + 0.5 + dx * 0.5) * CELL + dx * e, cz = (z + 0.5 + dz * 0.5) * CELL + dz * e;
+      const ax = dz * CELL / 2, az = -dx * CELL / 2;   // half-width along the face
+      const a = [cx - ax, cz - az], b = [cx + ax, cz + az];
+      pts.push(a[0], h0, a[1], b[0], h0, b[1],  a[0], h1, a[1], b[0], h1, b[1],
+               a[0], h0, a[1], a[0], h1, a[1],  b[0], h0, b[1], b[0], h1, b[1]);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  const m = new THREE.LineBasicMaterial({ color: 0x5aa8ff, transparent: true, opacity: 0, fog: false, depthWrite: false });
+  const l = new THREE.LineSegments(g, m);
+  scene.add(l);
+  return { mat: m, glow: 0 };
+})();
+function updateOutline(dt, lvl) {
+  const talk = TUNE.TALK - TUNE.SHARPER_PER_KEY * state.got;
+  if (lvl >= talk) outline.glow = Math.max(outline.glow, lvl >= TUNE.SHOUT ? 1 : 0.6);
+  else outline.glow = Math.max(0, outline.glow - dt / 1.5);       // fades over 1.5 s, like the lamp trail
+  outline.mat.opacity = 0.22 * outline.glow;
+  outline.mat.visible = outline.glow > 0.01;
+}
 
 const floor = new THREE.Mesh(
   new THREE.PlaneGeometry(W * CELL, H * CELL),
@@ -337,7 +370,28 @@ const MSTART = (() => {
   return best || [W - 2, 1];
 })();
 
+// it never knows exactly where you are, but it drifts toward a rough guess, refreshed every few seconds
+let guess = null, guessDist = null, guessT = 0;
+function setGuess(cell) {
+  guess = cell;
+  guessDist = bfs(cell[0], cell[1], monsterFloor);
+}
+function roughGuess() {
+  const [px, pz] = cellOf(state.pos), R = TUNE.GUESS_SPREAD;
+  for (let tries = 0; tries < 40; tries++) {
+    const x = px + Math.round((Math.random() * 2 - 1) * R), z = pz + Math.round((Math.random() * 2 - 1) * R);
+    if (monsterFloor(x, z)) return [x, z];
+  }
+  return soundCell();
+}
+function updateGuess(dt) {
+  guessT -= dt;
+  const there = guess && mon.c[0] === guess[0] && mon.c[1] === guess[1];
+  if (guessT <= 0 || there) { guessT = TUNE.GUESS_EVERY * (0.7 + Math.random() * 0.6); setGuess(roughGuess()); }
+}
+
 function resetMonster() {
+  guess = null; guessT = 3;
   Object.assign(mon, { c: [...MSTART], n: null, prev: null, t: 0, mode: 'wander', target: null, pause: 1.5, linger: 0, rush: false });
   mon.pos.copy(cellCenter(...MSTART));
   neck.rotation.set(0.45, 0, 0);
@@ -357,6 +411,10 @@ function chooseNext() {
   const opts = N4.map(([dx, dz]) => [x + dx, z + dz]).filter(([a, b]) => monsterFloor(a, b));
   const fwd = opts.filter(([a, b]) => !(mon.prev && a === mon.prev[0] && b === mon.prev[1]));
   const pool = fwd.length ? fwd : opts;
+  if (guess && guessDist && Math.random() < TUNE.DRIFT) {
+    const closer = pool.filter(([a, b]) => guessDist[b * W + a] >= 0 && guessDist[b * W + a] < guessDist[z * W + x]);
+    if (closer.length) return closer[Math.floor(Math.random() * closer.length)];
+  }
   return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
 }
 
@@ -390,6 +448,7 @@ function hear(level, time) {
     caught(); return;
   }
   mon.target = mouth;
+  setGuess(mouth); guessT = TUNE.GUESS_EVERY;   // afterwards it keeps drifting around where it last heard you
   mon.mode = 'hunt';
   mon.rush = shout;
   mon.pause = 0;
@@ -547,6 +606,21 @@ function heartbeat(dread) {
     thump(t + Math.min(0.22, 0.32 * 60 / bpm), 52, vol * 0.7);
     audio.nextBeat = t + 60 / bpm;
   }
+}
+
+let stepPhase = 0;
+function playerStep(run) {
+  const ctx = audio.ctx;
+  if (!ctx) return;
+  stepPhase ^= 1;
+  if (DBG.cute) { boop(ctx.currentTime, run ? 520 : 440 + stepPhase * 60, run ? 0.35 : 0.2); return; }
+  const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  s.buffer = audio.noise;
+  s.playbackRate.value = (run ? 1.25 : 1.05) + stepPhase * 0.08 + Math.random() * 0.06;
+  f.type = 'lowpass'; f.frequency.value = run ? 1300 : 900;
+  g.gain.value = run ? 0.32 : 0.18;
+  s.connect(f).connect(g).connect(audio.master);
+  s.start();
 }
 
 function footstep(vol) {
@@ -778,6 +852,8 @@ function step(dt) {
     if (!blocked(state.pos.x + dx, state.pos.z)) state.pos.x += dx;
     if (!blocked(state.pos.x, state.pos.z + dz)) state.pos.z += dz;
     state.bob += dt * speed * 3.2;
+    state.stride = (state.stride || 0) + Math.hypot(dx, dz);
+    if (state.stride > (speed === RUN ? 1.05 : 0.8)) { state.stride = 0; playerStep(speed === RUN); }
   } else {
     state.bob += (Math.round(state.bob / Math.PI) * Math.PI - state.bob) * Math.min(1, dt * 8);
   }
@@ -987,6 +1063,8 @@ function frame(now) {
     updateCubbyLights(dt, time);
     dread(dt);
     lampTick(dt, time, lvl);
+    updateOutline(dt, lvl);
+    updateGuess(dt);
     if (Math.hypot(mon.pos.x - state.pos.x, mon.pos.z - state.pos.z) < TUNE.CATCH && !state.over) caught();
     clockEl.textContent = fmt(now - state.t0);
   } else if (!state.over) {
@@ -1005,4 +1083,4 @@ requestAnimationFrame(frame);
 
 // for testing in the console
 applyDbg();
-window.__game = { state, mon, MAP, LEVEL, TUNE, audio, down, DBG, lamp };
+window.__game = { state, mon, MAP, LEVEL, TUNE, audio, down, DBG, lamp, get guess() { return guess; }, get guessT() { return guessT; }, _sim: dt => { updateGuess(dt); stepMonster(dt, 0); } };
