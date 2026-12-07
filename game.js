@@ -769,12 +769,12 @@ const lampEl = document.getElementById('lamp');
 const lg = lampEl.getContext('2d');
 const LN = 16, VIEW = 15, LCX = 7, LCY = 8, REACH = 11, TRAIL = 1.5, PING_SPEED = 14;
 const LP = {
-  wall: [[0, 18, 28], [0, 60, 90], [0, 160, 255]], pilot: [255, 255, 255], mon: [255, 0, 0], monFaint: [50, 0, 0],
+  wall: [[0, 34, 56], [0, 100, 150], [70, 200, 255]], pilot: [255, 255, 255], mon: [255, 0, 0], monFaint: [50, 0, 0],
   key: [255, 180, 0], keyFaint: [60, 40, 0], exit: [255, 0, 255], exitFaint: [60, 0, 60], open: [0, 255, 60],
-  ping: [0, 255, 255], gauge: [60, 60, 60], orange: [255, 80, 0], red: [255, 0, 0], darkRed: [120, 0, 0],
+  ping: [0, 26, 30], gauge: [60, 60, 60], orange: [255, 80, 0], red: [255, 0, 0], darkRed: [120, 0, 0],
 };
 const lamp = { hit: new Float32Array(W * H), fade: new Float32Array(W * H), pings: [], last: -9, ghost: null };
-function lampReset() { lamp.hit.fill(-99); lamp.fade.fill(TRAIL); lamp.pings = []; lamp.last = -9; lamp.ghost = null; }
+function lampReset() { lamp.far = null; lamp.hit.fill(-99); lamp.fade.fill(TRAIL); lamp.pings = []; lamp.last = -9; lamp.ghost = null; }
 lampReset();
 
 function lampTick(dt, time, lvl) {
@@ -782,7 +782,9 @@ function lampTick(dt, time, lvl) {
   if (heard && time - lamp.last > 1.2) {
     lamp.last = time;
     const [x, z] = cellOf(state.pos);
-    lamp.pings.push({ x, z, r: 0, k: lvl >= TUNE.SHOUT ? 1.8 : 1 });
+    const k = lvl >= TUNE.SHOUT ? 1.8 : 1;
+    lamp.pings.push({ x, z, r: 0, k });
+    lamp.far = { x: mon.c[0], z: mon.c[1], t: time, f: TRAIL * k };   // every ping also gives the monster's direction
   }
   if (!heard) lamp.last = -9;
   for (const P of lamp.pings) {
@@ -819,6 +821,23 @@ function drawLamp(time) {
     if (j >= 0 && s) F[j] = state.got === keys.length ? LP.open : s >= 2 ? LP.exit : LP.exitFaint; }
   if (DBG.lit) { const j = at(...mon.c); if (j >= 0) F[j] = LP.mon; }
   else if (lamp.ghost && time - lamp.ghost.t < lamp.ghost.f) { const j = at(lamp.ghost.x, lamp.ghost.z); if (j >= 0) F[j] = time - lamp.ghost.t < lamp.ghost.f * 0.3 ? LP.mon : LP.monFaint; }
+  // off the panel: keys (always) and the monster (when a ping finds it) sit on the edge, in their direction
+  const edge = (x, z) => {
+    const dx = x - pcx, dz = z - pcz;
+    if (at(x, z) >= 0) return -1;
+    const t = Math.min(dx ? 7 / Math.abs(dx) : Infinity, dz ? 7 / Math.abs(dz) : Infinity);
+    const px = Math.max(0, Math.min(14, LCX + Math.round(dx * t))), py = Math.max(1, Math.min(15, LCY + Math.round(dz * t)));
+    return py * LN + px;
+  };
+  keys.forEach(k => {
+    if (k.got) return;
+    const j = edge(Math.floor(k.mesh.position.x / CELL), Math.floor(k.mesh.position.z / CELL));
+    if (j >= 0) F[j] = LP.keyFaint;
+  });
+  if (lamp.far && time - lamp.far.t < lamp.far.f) {
+    const j = edge(lamp.far.x, lamp.far.z);
+    if (j >= 0) F[j] = time - lamp.far.t < lamp.far.f * 0.3 ? LP.mon : LP.monFaint;
+  }
   F[LCY * LN + LCX] = LP.pilot;
   // top row: noise; right column: how close the monster is
   const n = Math.round(Math.min(16, audio.level / 40 * 16));
