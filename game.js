@@ -181,8 +181,8 @@ const cubbyLamps = [];
   const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   r.addColorStop(0, 'rgba(255,200,130,0.9)'); r.addColorStop(0.3, 'rgba(255,160,70,0.35)'); r.addColorStop(1, 'rgba(255,140,50,0)');
   g.fillStyle = r; g.fillRect(0, 0, 64, 64);
-  const haloMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
-  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffc070 });
+  const haloMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
+  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffc070, fog: false });   // seen from far down a corridor
   const capMat = new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.6, metalness: 0.4 });
   const bulbGeo = new THREE.SphereGeometry(0.055, 10, 8);
   const capGeo = new THREE.CylinderGeometry(0.03, 0.09, 0.07, 10, 1, true);
@@ -195,9 +195,16 @@ const cubbyLamps = [];
     const cap = new THREE.Mesh(capGeo, capMat);
     cap.position.set(at.x, at.y + 0.06, at.z);
     const halo = new THREE.Sprite(haloMat);
-    halo.scale.set(0.45, 0.45, 1);
+    halo.scale.set(0.7, 0.7, 1);
     halo.position.copy(at);
     scene.add(bulb, cap, halo);
+    // a second lamp outside, on the corridor wall beside the opening, so it shows from down the corridor
+    const px = -dz, pz = dx;  // along the corridor
+    const out = new THREE.Vector3(p.x - dx * (CELL / 2 + 0.07) + px * (CELL / 2 + 0.18), 2.05, p.z - dz * (CELL / 2 + 0.07) + pz * (CELL / 2 + 0.18));
+    const b2 = new THREE.Mesh(bulbGeo, bulbMat); b2.position.copy(out);
+    const c2 = new THREE.Mesh(capGeo, capMat); c2.position.set(out.x, out.y + 0.06, out.z);
+    const h2 = new THREE.Sprite(haloMat); h2.scale.set(1.1, 1.1, 1); h2.position.copy(out);
+    scene.add(b2, c2, h2);
     cubbyLamps.push({ at, lightAt: new THREE.Vector3(p.x + dx * 0.1, 1.8, p.z + dz * 0.1) });
   }
 }
@@ -278,12 +285,17 @@ const mon = {
   pos: new THREE.Vector3(),
 };
 // start it far from the pilot, in a corridor
+// spawn it a fixed walk from the start: close enough to matter early, not in sight
+const SPAWN_STEPS = 34;
 const MSTART = (() => {
-  for (let r = 0; r < 10; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
-    const x = 33 + dx, z = 21 + dz;
-    if (MAP[z]?.[x] === '.') return [x, z];
+  const d = bfs(startCell[0], startCell[1], monsterFloor);
+  let best = null, bestGap = 1e9;
+  for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
+    if (MAP[z][x] !== '.' || d[z * W + x] < 0) continue;
+    const gap = Math.abs(d[z * W + x] - SPAWN_STEPS) * 100 - Math.hypot(x - startCell[0], z - startCell[1]);  // prefer far as the crow flies
+    if (gap < bestGap) { bestGap = gap; best = [x, z]; }
   }
-  return [W - 2, 1];
+  return best || [W - 2, 1];
 })();
 
 function resetMonster() {
