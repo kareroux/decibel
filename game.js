@@ -168,6 +168,47 @@ function placeKeys() {
   }
 }
 
+// cubby lamps: a small warm wall light at the back of every cubby, so a hiding spot reads as one
+const cubbyLamps = [];
+{
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, 'rgba(255,200,130,0.9)'); r.addColorStop(0.3, 'rgba(255,160,70,0.35)'); r.addColorStop(1, 'rgba(255,140,50,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+  const haloMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffc070 });
+  const capMat = new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.6, metalness: 0.4 });
+  const bulbGeo = new THREE.SphereGeometry(0.055, 10, 8);
+  const capGeo = new THREE.CylinderGeometry(0.03, 0.09, 0.07, 10, 1, true);
+  for (const cb of LEVEL.cubbies) {
+    const dx = cb.x - cb.mouth[0], dz = cb.y - cb.mouth[1];
+    const p = cellCenter(cb.x, cb.y);
+    const at = new THREE.Vector3(p.x + dx * (CELL / 2 - 0.13), 1.95, p.z + dz * (CELL / 2 - 0.13));
+    const bulb = new THREE.Mesh(bulbGeo, bulbMat);
+    bulb.position.copy(at);
+    const cap = new THREE.Mesh(capGeo, capMat);
+    cap.position.set(at.x, at.y + 0.06, at.z);
+    const halo = new THREE.Sprite(haloMat);
+    halo.scale.set(0.45, 0.45, 1);
+    halo.position.copy(at);
+    scene.add(bulb, cap, halo);
+    cubbyLamps.push({ at, lightAt: new THREE.Vector3(p.x + dx * 0.1, 1.8, p.z + dz * 0.1) });
+  }
+}
+// real light only for the few cubbies nearest the pilot (lots of lights would slow the game down)
+const lampLights = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffa54a, 0, 5, 1.6); scene.add(l); return l; });
+let lampLightT = 0;
+function updateCubbyLights(dt, time) {
+  lampLightT -= dt;
+  if (lampLightT <= 0) {
+    lampLightT = 0.25;
+    const near = cubbyLamps.map(c => [c, c.at.distanceToSquared(state.pos)]).sort((a, b) => a[1] - b[1]).slice(0, lampLights.length);
+    near.forEach(([c], i) => lampLights[i].position.copy(c.lightAt));
+  }
+  const flick = 0.92 + Math.sin(time * 23) * 0.04 + Math.sin(time * 7.3) * 0.04;
+  lampLights.forEach(l => { l.intensity = 1.8 * flick; });
+}
+
 // ---------- lights ----------
 scene.add(new THREE.AmbientLight(0xffffff, 0.03));
 const TORCH = 8.5;
@@ -864,6 +905,7 @@ function frame(now) {
     if (audio.mic !== 'cal') hear(lvl, time);
     stepMonster(dt, time);
     checkPickups(time);
+    updateCubbyLights(dt, time);
     dread(dt);
     lampTick(dt, time, lvl);
     if (Math.hypot(mon.pos.x - state.pos.x, mon.pos.z - state.pos.z) < TUNE.CATCH && !state.over) caught();
