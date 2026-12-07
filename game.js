@@ -208,6 +208,45 @@ const cubbyLamps = [];
     cubbyLamps.push({ at, lightAt: new THREE.Vector3(p.x + dx * 0.1, 1.8, p.z + dz * 0.1) });
   }
 }
+// key rooms: a cold fluorescent-white lamp over the key and one beside each doorway, visible from far off
+// (a different colour from the cubbies' amber, so "key here" and "hide here" don't get mixed up)
+{
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, 'rgba(225,255,240,0.95)'); r.addColorStop(0.3, 'rgba(170,240,215,0.35)'); r.addColorStop(1, 'rgba(140,220,200,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+  const haloMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
+  const tubeMat = new THREE.MeshBasicMaterial({ color: 0xe6fff2, fog: false });
+  const capMat = new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.6, metalness: 0.4 });
+  const sconce = (at) => {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), tubeMat); b.position.copy(at);
+    const cp = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.1, 0.08, 10, 1, true), capMat); cp.position.set(at.x, at.y + 0.07, at.z);
+    const h = new THREE.Sprite(haloMat); h.scale.set(1.2, 1.2, 1); h.position.copy(at);
+    scene.add(b, cp, h);
+  };
+  for (const rm of LEVEL.rooms) {
+    // hanging tube light over the key
+    const ctr = cellCenter(rm.x + 2, rm.y + 2);
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.2, 8), tubeMat);
+    tube.rotation.z = Math.PI / 2; tube.position.set(ctr.x, 2.25, ctr.z);
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.3, 4), capMat);
+    cord.position.set(ctr.x, 2.45, ctr.z);
+    const h = new THREE.Sprite(haloMat); h.scale.set(2.2, 2.2, 1); h.position.set(ctr.x, 2.25, ctr.z);
+    const light = new THREE.PointLight(0xcfffe8, 2.2, 9, 1.4); light.position.set(ctr.x, 2.0, ctr.z);
+    scene.add(tube, cord, h, light);
+    // a lamp outside each doorway, on the corridor wall beside it
+    const ring = [];
+    for (let i = 0; i < 5; i++) {
+      ring.push([rm.x + i, rm.y - 1, 0, -1], [rm.x + i, rm.y + 5, 0, 1], [rm.x - 1, rm.y + i, -1, 0], [rm.x + 5, rm.y + i, 1, 0]);
+    }
+    for (const [x, z, ox, oz] of ring) {
+      if (isWall(x, z)) continue;
+      const d = cellCenter(x, z), px = -oz, pz = ox;
+      sconce(new THREE.Vector3(d.x + ox * (CELL / 2 + 0.07) + px * (CELL / 2 + 0.18), 2.05, d.z + oz * (CELL / 2 + 0.07) + pz * (CELL / 2 + 0.18)));
+    }
+  }
+}
+
 // real light only for the few cubbies nearest the pilot (lots of lights would slow the game down)
 const lampLights = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffa54a, 0, 5, 1.6); scene.add(l); return l; });
 let lampLightT = 0;
