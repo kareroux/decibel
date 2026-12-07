@@ -37,7 +37,7 @@ const PHASES = [
 const phase = () => PHASES[state.got === 0 ? 0 : state.got < keys.length ? 1 : 2];
 
 // debug menu settings (Esc), kept in this browser
-const DBG = { cute: false, scare: true, lamp: false, lit: false, turn: false, sens: 5 };
+const DBG = { cute: false, scare: true, lamp: false, lit: false, turn: false, sens: 5, look: 'classic' };
 try { Object.assign(DBG, JSON.parse(localStorage.getItem('decibel-debug') || '{}')); } catch (_) {}
 // sensitivity 1-10: how loud you have to be before the lamp pings and the monster hears (higher = quieter sounds count)
 function applySens() {
@@ -45,6 +45,7 @@ function applySens() {
   TUNE.SHOUT = TUNE.TALK + 18;
 }
 applySens();
+const POOL = DBG.look === 'pool';   // pool look (pool.js); switching reloads the page
 const saveDbg = () => { try { localStorage.setItem('decibel-debug', JSON.stringify(DBG)); } catch (_) {} };
 
 const isWall = (gx, gz) => gx < 0 || gz < 0 || gx >= W || gz >= H || MAP[gz][gx] === '#';
@@ -310,6 +311,11 @@ torch.target.position.set(0, -0.06, -1);
 const near = new THREE.PointLight(0xfff1d6, 0.55, 2.0, 2);
 camera.add(near);
 scene.add(camera);
+
+// pool look: swaps materials and adds panels, water and the camcorder finish (classic look is untouched)
+const poolMod = POOL ? await import('./pool.js') : null;
+const pool = POOL ? poolMod.setupPool({ scene, renderer, camera, MAP, W, H, CELL, WALL_H, walls, floor, ceil, isWall }) : null;
+const FOGB = POOL ? poolMod.POOL_FOG : { near: 1.3, far: 7.6, roomNear: 4, roomFar: 18 };
 
 // ---------- the monster: tall, thin, no face. It is blind and only hears. ----------
 // faintly self-lit and outside the fog, so it shows up nearby even in the dark; the glow fades with distance (see glowMonster)
@@ -647,11 +653,28 @@ function heartbeat(dread) {
 }
 
 let stepPhase = 0;
+// a foot going into ankle-deep water: a bright slosh and a low plop
+function splash(ctx, run) {
+  const t = ctx.currentTime;
+  const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  s.buffer = audio.noise;
+  s.playbackRate.value = 0.9 + Math.random() * 0.3;
+  f.type = 'bandpass'; f.frequency.value = 1600 + Math.random() * 900; f.Q.value = 0.9;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(run ? 0.42 : 0.26, t + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.001, t + (run ? 0.32 : 0.26));
+  s.connect(f).connect(g).connect(audio.master); s.start(t); s.stop(t + 0.4);
+  const o = ctx.createOscillator(), og = ctx.createGain();
+  o.frequency.setValueAtTime(190 + Math.random() * 40, t + 0.03); o.frequency.exponentialRampToValueAtTime(80, t + 0.14);
+  og.gain.setValueAtTime(0, t + 0.03); og.gain.linearRampToValueAtTime(run ? 0.16 : 0.1, t + 0.045); og.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+  o.connect(og).connect(audio.master); o.start(t + 0.03); o.stop(t + 0.2);
+}
 function playerStep(run) {
   const ctx = audio.ctx;
   if (!ctx) return;
   stepPhase ^= 1;
+  if (DBG.cute && POOL) { meow(ctx.currentTime, run ? 0.16 : 0.09, 0.07, (run ? 1500 : 1350) + stepPhase * 120); return; }   // quick chirpy mrrps
   if (DBG.cute) { meow(ctx.currentTime, run ? 0.18 : 0.1, 0.11, (run ? 1100 : 950) + stepPhase * 90); return; }   // tiny high mews
+  if (POOL) { splash(ctx, run); return; }
   const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
   s.buffer = audio.noise;
   s.playbackRate.value = (run ? 1.25 : 1.05) + stepPhase * 0.08 + Math.random() * 0.06;
@@ -819,6 +842,9 @@ for (const k of ['cute', 'scare', 'lamp', 'lit', 'turn']) {
   el.checked = DBG[k];
   el.onchange = () => { DBG[k] = el.checked; saveDbg(); applyDbg(); };
 }
+{ const el = document.getElementById('dbg-pool');
+  el.checked = POOL;
+  el.onchange = () => { DBG.look = el.checked ? 'pool' : 'classic'; saveDbg(); location.reload(); }; }
 const sensEl = document.getElementById('dbg-sens'), sensOut = document.getElementById('dbg-sens-v');
 sensEl.value = DBG.sens; sensOut.textContent = DBG.sens;
 sensEl.oninput = () => { DBG.sens = +sensEl.value; sensOut.textContent = DBG.sens; applySens(); saveDbg(); };
@@ -1209,9 +1235,9 @@ function frame(now) {
       const lit = Math.max(0, Math.min(1, 1 - dm / 6));
       const k = Math.min(1, dt * 2.5);
       const on = state.lights;           // after the last key the lights come on everywhere
-      const bn = 1.3 + 2.7 * on, bf = 7.6 + 8 * on;
-      scene.fog.near += ((bn + (Math.max(4, bn) - bn) * lit) - scene.fog.near) * k;
-      scene.fog.far += ((bf + (Math.max(18, bf) - bf) * lit) - scene.fog.far) * k; }
+      const bn = FOGB.near + (4 - FOGB.near) * on, bf = FOGB.far + 8 * on;
+      scene.fog.near += ((bn + (Math.max(FOGB.roomNear, bn) - bn) * lit) - scene.fog.near) * k;
+      scene.fog.far += ((bf + (Math.max(FOGB.roomFar, bf) - bf) * lit) - scene.fog.far) * k; }
     if (state.got === keys.length && state.lights < 1) {
       state.lights = Math.min(1, state.lights + dt / 1.6);
       const flicker = state.lights < 1 && Math.random() < 0.5 ? 0.2 : 1;   // they stutter on
@@ -1230,11 +1256,11 @@ function frame(now) {
   drawMeter();
   drawMap();
   drawLamp(time);
-  renderer.render(scene, camera);
+  if (pool) { pool.update(dt, time, state.pos); pool.render(); } else renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
 // for testing in the console
 applyDbg();
-window.__game = { state, mon, MAP, LEVEL, TUNE, audio, down, DBG, lamp, get guess() { return guess; }, get guessT() { return guessT; }, _sim: dt => { updateGuess(dt); stepMonster(dt, 0); } };
+window.__game = { pool, scene, state, mon, MAP, LEVEL, TUNE, audio, down, DBG, lamp, get guess() { return guess; }, get guessT() { return guessT; }, _sim: dt => { updateGuess(dt); stepMonster(dt, 0); } };

@@ -6,7 +6,8 @@
 <title>데시벨 레이더</title>
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
 </script>
 </head>
 <body>
@@ -30,6 +31,7 @@
 
   <div id="menu" hidden>
     <h2>PAUSED</h2>
+    <label><input type="checkbox" id="dbg-pool"> POOL LOOK</label>
     <label><input type="checkbox" id="dbg-cute"> CAT SOUNDS</label>
     <label><input type="checkbox" id="dbg-scare"> JUMPSCARE</label>
     <label><input type="checkbox" id="dbg-lamp"> LAMP VIEW</label>
