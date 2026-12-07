@@ -37,7 +37,7 @@ const PHASES = [
 const phase = () => PHASES[state.got === 0 ? 0 : state.got < keys.length ? 1 : 2];
 
 // debug menu settings (Esc), kept in this browser
-const DBG = { cute: false, scare: true, lamp: false, lit: false, sens: 5 };
+const DBG = { cute: false, scare: true, lamp: false, lit: false, turn: false, sens: 5 };
 try { Object.assign(DBG, JSON.parse(localStorage.getItem('decibel-debug') || '{}')); } catch (_) {}
 // sensitivity 1-10: how loud you have to be before the lamp pings and the monster hears (higher = quieter sounds count)
 function applySens() {
@@ -270,7 +270,7 @@ const cubbyLamps = [];
     const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.3, 4), capMat);
     cord.position.set(ctr.x, 2.45, ctr.z);
     const h = new THREE.Sprite(haloMat); h.scale.set(2.2, 2.2, 1); h.position.set(ctr.x, 2.25, ctr.z);
-    const light = new THREE.PointLight(0xcfffe8, 14, 11, 1.1); light.position.set(ctr.x, 2.1, ctr.z);
+    const light = new THREE.PointLight(0xcfffe8, 40, 12, 0.7); light.position.set(ctr.x, 2.1, ctr.z);
     scene.add(tube, cord, h, light);
     // a lamp outside each doorway, on the corridor wall beside it
     const ring = [];
@@ -601,8 +601,24 @@ function boop(t, f, vol) {
   o.start(t); o.stop(t + 0.15);
 }
 
+// cat heartbeat: a little purr pulse
+function purr(t, vol) {
+  const ctx = audio.ctx;
+  const o = ctx.createOscillator(), lfo = ctx.createOscillator(), lg = ctx.createGain(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  o.type = 'sawtooth'; o.frequency.value = 120;
+  lfo.frequency.value = 26; lg.gain.value = 0.5;          // the rattle
+  f.type = 'lowpass'; f.frequency.value = 700;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.04);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+  const am = ctx.createGain(); am.gain.value = 0.5;
+  lfo.connect(lg).connect(am.gain);
+  o.connect(f).connect(am).connect(g).connect(audio.master);
+  o.start(t); lfo.start(t); o.stop(t + 0.3); lfo.stop(t + 0.3);
+}
+
 function thump(t, f, vol) {
-  if (DBG.cute) { boop(t, f * 10, vol); return; }
+  if (DBG.cute) { purr(t, vol * 1.4); return; }
   const ctx = audio.ctx;
   const o = ctx.createOscillator(), g = ctx.createGain();
   o.type = 'sine';
@@ -635,7 +651,7 @@ function playerStep(run) {
   const ctx = audio.ctx;
   if (!ctx) return;
   stepPhase ^= 1;
-  if (DBG.cute) { boop(ctx.currentTime, run ? 520 : 440 + stepPhase * 60, run ? 0.35 : 0.2); return; }
+  if (DBG.cute) { meow(ctx.currentTime, run ? 0.18 : 0.1, 0.11, (run ? 1100 : 950) + stepPhase * 90); return; }   // tiny high mews
   const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
   s.buffer = audio.noise;
   s.playbackRate.value = (run ? 1.25 : 1.05) + stepPhase * 0.08 + Math.random() * 0.06;
@@ -661,7 +677,7 @@ function footstep(vol) {
 function clunk() {
   const ctx = audio.ctx;
   if (!ctx) return;
-  if (DBG.cute) { meow(ctx.currentTime, 0.6, 0.5, 600); return; }
+  if (DBG.cute) { meow(ctx.currentTime, 0.7, 0.8, 330); return; }   // a long low mrrrow
   const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
   s.buffer = audio.noise; s.playbackRate.value = 0.35;
   f.type = 'lowpass'; f.frequency.value = 220;
@@ -798,7 +814,7 @@ canvas.addEventListener('click', () => {
     try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch (_) {}
   }
 });
-for (const k of ['cute', 'scare', 'lamp', 'lit']) {
+for (const k of ['cute', 'scare', 'lamp', 'lit', 'turn']) {
   const el = document.getElementById('dbg-' + k);
   el.checked = DBG[k];
   el.onchange = () => { DBG[k] = el.checked; saveDbg(); applyDbg(); };
@@ -975,7 +991,7 @@ const lg = lampEl.getContext('2d');
 const LN = 16, VIEW = 15, LCX = 7, LCY = 8, REACH = 11, TRAIL = 1.5, PING_SPEED = 14;
 const LP = {
   path: [45, 0, 80],
-  wall: [[0, 34, 56], [0, 100, 150], [70, 200, 255]], pilot: [255, 255, 255], mon: [255, 0, 0], monFaint: [50, 0, 0],
+  wall: [[0, 34, 56], [0, 100, 150], [70, 200, 255]], pilot: [255, 255, 255], nose: [80, 80, 80], mon: [255, 0, 0], monFaint: [50, 0, 0],
   key: [255, 180, 0], keyFaint: [60, 40, 0], exit: [255, 0, 255], exitFaint: [60, 0, 60], open: [0, 255, 60],
   ping: [0, 26, 30], gauge: [60, 60, 60], orange: [255, 80, 0], red: [255, 0, 0], darkRed: [120, 0, 0],
 };
@@ -1065,6 +1081,22 @@ function drawLamp(time) {
     if (j >= 0) F[j] = time - lamp.far.t < lamp.far.f * 0.3 ? LP.mon : LP.monFaint;
   }
   F[LCY * LN + LCX] = LP.pilot;
+  // which way you face. Fixed map: a dim pixel in front of you (8 directions).
+  // Turning map: the window turns in 90° steps so the way you face is always up, and the dim pixel sits above you.
+  const fx = -Math.sin(state.yaw), fz = -Math.cos(state.yaw);
+  if (DBG.turn) {
+    const c = Math.abs(fx) > Math.abs(fz) ? [Math.sign(fx), 0] : [0, Math.sign(fz)];   // nearest of N/E/S/W
+    const a = -c[1], b = c[0], cc = -c[0], d = -c[1];                                  // rotation: facing -> up
+    const src = F.slice();
+    for (let py = 1; py <= VIEW; py++) for (let px = 0; px < VIEW; px++) {
+      const ox = px - LCX, oy = py - LCY;
+      const sx = LCX + a * ox + cc * oy, sy = LCY + b * ox + d * oy;
+      F[py * LN + px] = (sx >= 0 && sx < VIEW && sy >= 1 && sy <= VIEW) ? src[sy * LN + sx] : null;
+    }
+    F[(LCY - 1) * LN + LCX] = LP.nose;
+  } else {
+    F[(LCY + Math.round(fz)) * LN + LCX + Math.round(fx)] = LP.nose;
+  }
   // top row: noise; right column: how close the monster is
   const n = Math.round(Math.min(16, audio.level / 50 * 16));
   for (let x = 0; x < n; x++) { const db = (x + 1) / 16 * 50; F[x] = db > TUNE.SHOUT ? LP.red : db > TUNE.TALK ? LP.orange : LP.gauge; }
@@ -1158,11 +1190,19 @@ function frame(now) {
     lampTick(dt, time, lvl);
     updateOutline(dt, lvl);
     // inside a lit key room the fog lifts so the whole room is visible
-    { const [cx, cz] = cellOf(state.pos), lit = 'rK'.includes(MAP[cz][cx]);
+    // and it starts lifting a few metres before the doorway, so the room reads as lit from outside
+    { let dm = Infinity;
+      for (const rm of LEVEL.rooms) {
+        const dx = Math.max(rm.x * CELL - state.pos.x, 0, state.pos.x - (rm.x + 5) * CELL);
+        const dz = Math.max(rm.y * CELL - state.pos.z, 0, state.pos.z - (rm.y + 5) * CELL);
+        dm = Math.min(dm, Math.hypot(dx, dz));
+      }
+      const lit = Math.max(0, Math.min(1, 1 - dm / 6));
       const k = Math.min(1, dt * 2.5);
       const on = state.lights;           // after the last key the lights come on everywhere
-      scene.fog.near += ((lit ? 4 : 1.3 + 2.7 * on) - scene.fog.near) * k;
-      scene.fog.far += ((lit ? 16 : 7.6 + 8 * on) - scene.fog.far) * k; }
+      const bn = 1.3 + 2.7 * on, bf = 7.6 + 8 * on;
+      scene.fog.near += ((bn + (Math.max(4, bn) - bn) * lit) - scene.fog.near) * k;
+      scene.fog.far += ((bf + (Math.max(18, bf) - bf) * lit) - scene.fog.far) * k; }
     if (state.got === keys.length && state.lights < 1) {
       state.lights = Math.min(1, state.lights + dt / 1.6);
       const flicker = state.lights < 1 && Math.random() < 0.5 ? 0.2 : 1;   // they stutter on
