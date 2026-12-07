@@ -23,14 +23,16 @@ const TUNE = {
   CATCH: 0.85,      // m
   DREAD: 10,        // cells: heartbeat speeds up and the frame darkens from here
   SPAWN_STEPS: 10,  // it starts this many steps from you, so you know it's there
-  RESPAWN_STEPS: 14,// after it catches you, it is put back this far from your checkpoint
+  RESPAWN_STEPS: 12,// after it catches you, it is put back this far from your checkpoint
+  LEASH: 14,        // steps: it never wanders further from you than this, so you can't avoid it by luck
 };
 // the monster changes with the keys found. deaf: dB added to the sound it needs to hear you.
 // speeds in m/s (your walk is 2.4, run 4.2). drift: how often it heads toward its rough guess of you.
 const PHASES = [
-  { deaf: 10, wander: 0.9, hunt: 1.6, rush: 2.0, drift: 0.45 },  // no keys: hard of hearing, slower than your walk
-  { deaf: 0,  wander: 1.2, hunt: 2.2, rush: 3.3, drift: 0.35 },  // 1-2 keys
-  { deaf: -8, wander: 1.8, hunt: 3.6, rush: 3.9, drift: 0.6 },   // all keys: very sensitive, just under your run
+  // backoff: when you're quiet and it's this close (steps), it turns away instead of finding you
+  { deaf: 0,  wander: 0.9, hunt: 1.6, rush: 2.0, drift: 0.45, backoff: 4 },  // no keys: slower than your walk
+  { deaf: 0,  wander: 1.2, hunt: 2.2, rush: 3.3, drift: 0.35, backoff: 4 },  // 1-2 keys
+  { deaf: -8, wander: 1.8, hunt: 3.6, rush: 3.9, drift: 0.6,  backoff: 2 },  // all keys: very sensitive, just under your run
 ];
 const phase = () => PHASES[state.got === 0 ? 0 : state.got < keys.length ? 1 : 2];
 
@@ -415,6 +417,13 @@ function chooseNext() {
   const opts = N4.map(([dx, dz]) => [x + dx, z + dz]).filter(([a, b]) => monsterFloor(a, b));
   const fwd = opts.filter(([a, b]) => !(mon.prev && a === mon.prev[0] && b === mon.prev[1]));
   const pool = fwd.length ? fwd : opts;
+  // quiet and close: back off. Quiet and too far: come back toward you.
+  const pd = state.pd, here = pd ? pd[z * W + x] : -1;
+  if (pd && here >= 0) {
+    const away = pool.filter(([a, b]) => pd[b * W + a] > here), toward = opts.filter(([a, b]) => pd[b * W + a] >= 0 && pd[b * W + a] < here);
+    if (here <= phase().backoff && away.length) return away[Math.floor(Math.random() * away.length)];
+    if (here >= TUNE.LEASH && toward.length && Math.random() < 0.85) return toward[Math.floor(Math.random() * toward.length)];
+  }
   if (guess && guessDist && Math.random() < phase().drift) {
     const closer = pool.filter(([a, b]) => guessDist[b * W + a] >= 0 && guessDist[b * W + a] < guessDist[z * W + x]);
     if (closer.length) return closer[Math.floor(Math.random() * closer.length)];
@@ -925,7 +934,8 @@ function dread(dt) {
   if (state.distT <= 0) {
     state.distT = 0.2;
     const [px, pz] = cellOf(state.pos);
-    const d = bfs(px, pz, anyFloor)[mon.c[1] * W + mon.c[0]];
+    state.pd = bfs(px, pz, anyFloor);            // walking distance from you to every cell (the monster uses it too)
+    const d = state.pd[mon.c[1] * W + mon.c[0]];
     state.path = d < 0 ? 99 : d;
   }
   const want = Math.max(0, Math.min(1, (TUNE.DREAD - state.path) / (TUNE.DREAD - 1)));
