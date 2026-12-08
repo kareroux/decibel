@@ -37,11 +37,13 @@ export function setupPool({ scene, renderer, camera, MAP, W, H, CELL, WALL_H, wa
 
   // ---- ceiling panels over the corridors, spaced out; some are dead ----
   const hash = (x, z) => ((Math.imul(x, 73856093) ^ Math.imul(z, 19349663)) >>> 0) % 1000;
-  const lit = [], dead = [], taken = new Set();
+  const lit = [], dead = [], taken = [];
+  const nearCubby = (x, z) => { for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (MAP[z + dz]?.[x + dx] === 'c') return true; return false; };
   for (let z = 1; z < H - 1; z++) for (let x = 1; x < W - 1; x++) {
-    if (MAP[z][x] !== '.' || hash(x, z) % 100 >= 45) continue;
-    if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => taken.has((z + dz) * W + x + dx))) continue;
-    taken.add(z * W + x);
+    if (MAP[z][x] !== '.' || hash(x, z) % 100 >= 30) continue;
+    if (nearCubby(x, z)) continue;                                  // keep the dark around cubbies so they stand out
+    if (taken.some(([tx, tz]) => Math.abs(tx - x) + Math.abs(tz - z) <= 2)) continue;   // spread them out
+    taken.push([x, z]);
     const alongX = !isWall(x - 1, z) || !isWall(x + 1, z);
     (hash(x, z) % 7 === 0 ? dead : lit).push({ x: (x + 0.5) * CELL, z: (z + 0.5) * CELL, alongX });
   }
@@ -116,7 +118,7 @@ export function setupPool({ scene, renderer, camera, MAP, W, H, CELL, WALL_H, wa
       }
       rects.forEach((r, k) => {
         const i = r.userData.i, buzz = i !== undefined && flick[i] && Math.sin(time * 31 + i) > 0.6 && Math.random() < 0.5 ? 0.15 : 1;
-        r.intensity = 16 * buzz; fills[k].intensity = 2.2 * buzz;
+        r.intensity = 11 * buzz; fills[k].intensity = 1.5 * buzz;
       });
     },
     render() { composer.render(); },
