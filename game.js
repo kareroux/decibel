@@ -653,33 +653,20 @@ function heartbeat(dread) {
 }
 
 let stepPhase = 0;
-// a foot going into ankle-deep water: a bright slosh and a low plop
-function splash(ctx, run) {
-  const t = ctx.currentTime;
-  const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-  s.buffer = audio.noise;
-  s.playbackRate.value = 0.9 + Math.random() * 0.3;
-  f.type = 'bandpass'; f.frequency.value = 1600 + Math.random() * 900; f.Q.value = 0.9;
-  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(run ? 0.42 : 0.26, t + 0.02);
-  g.gain.exponentialRampToValueAtTime(0.001, t + (run ? 0.32 : 0.26));
-  s.connect(f).connect(g).connect(audio.master); s.start(t); s.stop(t + 0.4);
-  const o = ctx.createOscillator(), og = ctx.createGain();
-  o.frequency.setValueAtTime(190 + Math.random() * 40, t + 0.03); o.frequency.exponentialRampToValueAtTime(80, t + 0.14);
-  og.gain.setValueAtTime(0, t + 0.03); og.gain.linearRampToValueAtTime(run ? 0.16 : 0.1, t + 0.045); og.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
-  o.connect(og).connect(audio.master); o.start(t + 0.03); o.stop(t + 0.2);
-}
+// your own steps: the monster's footstep, muffled a bit and quieter, and not panned (they're under you)
 function playerStep(run) {
   const ctx = audio.ctx;
   if (!ctx) return;
   stepPhase ^= 1;
-  if (DBG.cute && POOL) { meow(ctx.currentTime, run ? 0.16 : 0.09, 0.07, (run ? 1500 : 1350) + stepPhase * 120); return; }   // quick chirpy mrrps
-  if (DBG.cute) { meow(ctx.currentTime, run ? 0.18 : 0.1, 0.11, (run ? 1100 : 950) + stepPhase * 90); return; }   // tiny high mews
-  if (POOL) { splash(ctx, run); return; }
+  if (DBG.cute) {   // the monster's mew, through a muffle
+    const m = ctx.createBiquadFilter(); m.type = 'lowpass'; m.frequency.value = 600; m.connect(audio.master);
+    meow(ctx.currentTime, run ? 0.2 : 0.13, 0.2, 700 + Math.random() * 150, m); return;
+  }
   const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
   s.buffer = audio.noise;
-  s.playbackRate.value = (run ? 1.25 : 1.05) + stepPhase * 0.08 + Math.random() * 0.06;
-  f.type = 'lowpass'; f.frequency.value = run ? 1300 : 900;
-  g.gain.value = run ? 0.32 : 0.18;
+  s.playbackRate.value = 0.6 + Math.random() * 0.2;
+  f.type = 'lowpass'; f.frequency.value = 190;
+  g.gain.value = run ? 0.32 : 0.2;
   s.connect(f).connect(g).connect(audio.master);
   s.start();
 }
