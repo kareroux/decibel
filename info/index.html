@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>디자인프로토타이핑 · 기말</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<style>
+  :root { --night: #070a12; --panel: #0e1320; --line: #1f2740; --ink: #e8ecf4; --dim: #8a93a8; --fish: #ffaa5a; --water: #5b7fff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--night); color: var(--ink); font: 16px/1.65 Pretendard, system-ui, sans-serif; }
+  nav { display: flex; justify-content: space-between; align-items: center; padding: 18px 24px; }
+  nav b { font-weight: 700; }
+  nav a { color: var(--dim); text-decoration: none; margin-left: 18px; }
+  nav a:hover { color: var(--ink); }
+  main { max-width: 1040px; margin: 0 auto; padding: 24px 20px 80px; }
+  h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.15; margin: 8px 0 10px; letter-spacing: -.01em; }
+  h2 { font-size: 22px; margin: 56px 0 14px; }
+  .lede { color: var(--dim); margin: 0; max-width: 62ch; }
+  .dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 28px; }
+  .date { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .date time { display: block; color: var(--fish); font-weight: 700; font-size: 20px; }
+  .date p { margin: 4px 0 0; color: var(--dim); font-size: 15px; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-weight: 600; }
+  td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .tracks { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .track { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+  .track.ours { border-color: var(--fish); box-shadow: 0 0 40px -20px var(--fish); }
+  .track h3 { margin: 0 0 2px; font-size: 19px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .track .pts { color: var(--dim); font-size: 14px; font-weight: 400; }
+  .tag { font-size: 12px; font-weight: 700; color: #1a1006; background: var(--fish); border-radius: 99px; padding: 1px 9px; }
+  .track h4 { margin: 14px 0 4px; font-size: 14px; color: var(--water); }
+  .track ul { margin: 0; padding-left: 18px; }
+  .track li { margin: 2px 0; }
+  .bonus { margin-top: 14px; color: var(--dim); font-size: 15px; }
+  .bonus b { color: var(--fish); }
+  .mid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .mid dl { margin: 0; display: grid; grid-template-columns: 6em 1fr; gap: 6px 14px; }
+  .mid dt { color: var(--dim); }
+  .mid dd { margin: 0; }
+  .cta { display: inline-block; margin-top: 16px; color: #1a1006; background: var(--fish); padding: 10px 18px; border-radius: 8px; text-decoration: none; font-weight: 700; }
+  @media (max-width: 700px) { .mid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<nav><b>어항</b><span><a href="../demo/">demo</a><a href="../prototype/">prototype</a></span></nav>
+<main>
+  <h1>디자인프로토타이핑 기말 과제</h1>
+  <p class="lede">중간고사 인터랙티브 조명을 발전시켜, 하드웨어와 소프트웨어를 하나의 결과물로 통합하는 과제.</p>
+
+  <div class="dates">
+    <div class="date"><time>12/8 (화)</time><p>최종발표 · 컨셉, 제품 렌더링, UI 렌더링, 인터랙션 영상 10p + 발표자료 + 전시 포스터</p></div>
+    <div class="date"><time>12/15 (화)</time><p>기말 · 과제전</p></div>
+  </div>
+
+  <h2>평가</h2>
+  <table>
+    <thead><tr><th>항목</th><th>내용</th><th style="text-align:right">비율</th></tr></thead>
+    <tbody>
+      <tr><td>출결 / 참여</td><td></td><td class="n">10</td></tr>
+      <tr><td>주차과제</td><td></td><td class="n">20</td></tr>
+      <tr><td>중간평가</td><td>HW 실물 + 발표 + 보고서</td><td class="n">30</td></tr>
+      <tr><td>기말평가</td><td>HW + SW + 발표 + 보고서</td><td class="n">40</td></tr>
+    </tbody>
+  </table>
+
+  <h2>트랙</h2>
+  <div class="tracks">
+    <section class="track">
+      <h3>Track A · 제품 <span class="pts">0–40점</span></h3>
+      <h4>하드웨어</h4>
+      <ul><li>중간고사 과제 디벨롭</li><li>하우징 추가 (빵판, 아두이노 전부 안 보이게)</li><li>프로파일 구조가 안 보여도 괜찮음</li><li>인터랙션이 있는 조명 완제품 형태로</li></ul>
+      <h4>소프트웨어</h4>
+      <ul><li>컨셉을 설명하는 웹페이지</li><li>조명이 켜졌거나 꺼졌을 때 화면의 UI가 반응하는 정도</li></ul>
+    </section>
+    <section class="track">
+      <h3>Track B · 서비스 <span class="pts">0–40점</span></h3>
+      <h4>하드웨어</h4>
+      <ul><li>중간고사의 형태에서 형태 다듬어서 마무리</li><li>하우징 없어도 괜찮음</li></ul>
+      <h4>소프트웨어</h4>
+      <ul><li>기말고사 이후 수업 내용 중 2개 이상이 포함된 웹 또는 스크립트 형태의 프로그램</li><li>통일된 디자인 시스템에 따라 제작, AI 슬롭 지양</li><li>센서와 반응하는 반응형 UI: 센서의 시리얼 값과 실시간 통신 (웹: QR로 제공해 스마트폰에서 동작)</li><li>제품 컨셉을 설명하는 웹페이지</li></ul>
+    </section>
+    <section class="track ours">
+      <h3>Track C · 제품 + 서비스 <span class="pts">10–40점</span> <span class="tag">우리 팀</span></h3>
+      <p class="bonus" style="margin:2px 0 0">팀 가능 (최대 2인)</p>
+      <h4>하드웨어 = Track A</h4>
+      <ul><li>중간고사 과제 디벨롭</li><li>하우징 추가 (빵판, 아두이노 전부 안 보이게)</li><li>프로파일 구조가 안 보여도 괜찮음</li><li>인터랙션이 있는 조명 완제품 형태로</li></ul>
+      <h4>소프트웨어 = Track B</h4>
+      <ul><li>기말고사 이후 수업 내용 중 2개 이상이 포함된 웹 또는 스크립트 형태의 프로그램</li><li>통일된 디자인 시스템에 따라 제작, AI 슬롭 지양</li><li>센서와 반응하는 반응형 UI: 센서의 시리얼 값과 실시간 통신 (웹: QR로 제공해 스마트폰에서 동작)</li><li>제품 컨셉을 설명하는 웹페이지</li></ul>
+    </section>
+  </div>
+  <p class="bonus"><b>가산점 +2</b> · IF student award 제출 화면을 함께 제출할 경우</p>
+
+  <h2>출발점: 중간고사 「어항」</h2>
+  <div class="mid">
+    <dl>
+      <dt>컨셉</dt><dd>투명한 곡면 창 뒤에서 빛나는 물고기들. 받침 위로 손을 가져가면 물고기가 손 쪽으로 모이고, 손을 떼면 흩어진다.</dd>
+      <dt>크기</dt><dd>188.5 × 90.8 × 242 mm</dd>
+      <dt>구조</dt><dd>3D 프린팅 2020 프로파일 4개, 투명 PETG 패널, M5 나사 8개</dd>
+      <dt>전자</dt><dd>Arduino UNO, 센서 쉴드 V5, WS2812B 16×16 매트릭스, TCRT5000 IR 센서 4개</dd>
+      <dt>발표</dt><dd>8주차 중간평가</dd>
+    </dl>
+    <div>
+      <p class="lede">실제 조명과 같은 코드로 움직이는 웹 시뮬레이션.</p>
+      <a class="cta" href="../demo/">demo 열기</a>
+    </div>
+  </div>
+</main>
+</body>
+</html>
