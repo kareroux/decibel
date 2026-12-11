@@ -137,7 +137,7 @@ export function createGacha(ctx) {
   key.position.set(0.6, 3.6, 1.6); key.target.position.set(0, 0.7, 0);
   key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0006;
   s.add(key, key.target);
-  const fills = [[-2.2, 2.7, 0.2, 0xff8a5a], [2.2, 2.7, 0.2, 0xffd28a], [0, 2.3, -0.9, 0xffe6b0]].map(([x, y, z, c]) => {
+  const fills = [[-2.2, 2.7, 0.2, 0xff8a5a], [2.2, 2.7, 0.2, 0xffd28a], [0, 1.7, 0.9, 0xffe6b0]].map(([x, y, z, c]) => {
     const l = new THREE.PointLight(c, 0, 6, 2); l.position.set(x, y, z); s.add(l); return l;
   });
   const night = new THREE.PointLight(0x5a6cff, 0.6, 6, 2); night.position.set(-1.5, 2.5, 2); s.add(night);
