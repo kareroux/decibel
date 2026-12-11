@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>[제품명] · 디자인프로토타이핑 기말</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap">
 <style>
   /* ===== Design tokens: the single source for /info and /demo. Values are placeholders. ===== */
   :root {
@@ -15,7 +16,9 @@
     --c-dim: #8b93a7;
     --c-accent: #ffaa5a;   /* lamp light colour (midterm fish orange) */
     --c-accent-2: #5b7fff; /* lamp ambient (midterm water blue) */
+    --c-alert: #ff4a3d;    /* CCTV REC */
     --f-family: Pretendard, system-ui, sans-serif;
+    --f-mono: 'IBM Plex Mono', Pretendard, monospace; /* CCTV on-screen text */
     --f-display: clamp(34px, 6vw, 56px);
     --f-h2: 26px;
     --f-h3: 18px;
@@ -300,7 +303,7 @@
       <tr><td>--f-small</td><td style="font-size: var(--f-small)">캡션 가나다라마바사 Aa</td></tr>
     </tbody>
   </table>
-  <p class="dim">서체: Pretendard</p>
+  <p class="dim">서체: Pretendard · 화면 표시(CCTV): <span style="font-family: var(--f-mono)">IBM Plex Mono</span></p>
 
   <h3>간격</h3>
   <table id="tok-space">
@@ -373,7 +376,7 @@
   const colors = [
     ['--c-bg', '배경'], ['--c-surface', '카드 면'], ['--c-line', '구분선'],
     ['--c-ink', '본문'], ['--c-dim', '보조 텍스트'],
-    ['--c-accent', '주 색 · 조명 빛'], ['--c-accent-2', '보조 색 · 조명 앰비언트']
+    ['--c-accent', '주 색 · 조명 빛'], ['--c-accent-2', '보조 색 · 조명 앰비언트'], ['--c-alert', 'REC 표시']
   ];
   document.querySelector('#tok-color tbody').innerHTML = colors.map(([t, use]) => {
     const v = css.getPropertyValue(t).trim();
