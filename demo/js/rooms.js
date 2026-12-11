@@ -1,7 +1,7 @@
 // The seven ambient feeds, plus helpers the live feeds share.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import * as X from './tex.js';
+import * as X from './tex.js?v=3';
 
 const PI = Math.PI;
 

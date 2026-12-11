@@ -2,8 +2,8 @@
 // The carnival lights come on bulb by bulb with it; at full, the machine shakes,
 // drops a capsule, and the capsule rolls out and opens.
 import * as THREE from 'three';
-import * as X from './tex.js';
-import { mat, box, mesh, newScene, cctvCam } from './rooms.js';
+import * as X from './tex.js?v=3';
+import { mat, box, mesh, newScene, cctvCam } from './rooms.js?v=3';
 
 const PI = Math.PI;
 const PALETTE = [0xff4d6d, 0xffd166, 0x2ec4b6, 0x4cc9f0, 0xff8fab, 0xffaa5a, 0x9b5de5];

@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { makePost } from './fx.js';
-import * as rooms from './rooms.js';
-import { createAquarium } from './aquarium.js';
-import { createGacha } from './gacha.js';
-import { Input } from './input.js';
+import { makePost } from './fx.js?v=3';
+import * as rooms from './rooms.js?v=3';
+import { createAquarium } from './aquarium.js?v=3';
+import { createGacha } from './gacha.js?v=3';
+import { Input } from './input.js?v=3';
 
 RectAreaLightUniformsLib.init();
 
@@ -49,6 +49,8 @@ const feeds = FEEDS.map((f, i) => {
   feed.clock = el.querySelector('.t');
   return feed;
 });
+
+window.__feeds = feeds; // for inspecting scenes from the browser console
 
 // ── layout ──
 let focus = '';
@@ -105,6 +107,46 @@ input.onChange = () => { for (const k in dots) dots[k].classList.toggle('on', in
 if (!input.serialSupported) linkBtn.classList.add('na');
 linkBtn.addEventListener('click', () => input.connect().catch(() => {}));
 
+// ── debug panel: hold an IR button = a hand over that sensor; drag the slider = turning the 뽑기 ──
+const dbg = document.getElementById('debug');
+const dbgBtn = document.getElementById('dbgBtn');
+const irBits = document.getElementById('irBits');
+const lvlOut = document.getElementById('lvlOut');
+const slider = document.getElementById('level');
+const serialLine = document.getElementById('serialLine');
+const openDebug = (open) => {
+  dbg.classList.toggle('open', open);
+  dbgBtn.setAttribute('aria-pressed', String(open));
+  try { localStorage.setItem('dbg', open ? '1' : ''); } catch (e) {}
+};
+dbgBtn.addEventListener('click', () => openDebug(!dbg.classList.contains('open')));
+addEventListener('keydown', (e) => { if (e.key === 'd' || e.key === 'D') openDebug(!dbg.classList.contains('open')); });
+try { if (localStorage.getItem('dbg')) openDebug(true); } catch (e) {}
+
+const irButtons = [...dbg.querySelectorAll('.ir button')];
+irButtons.forEach((b) => {
+  const i = +b.dataset.i;
+  const set = (v) => (e) => { e.preventDefault(); input.uiIr[i] = v; if (v) try { b.setPointerCapture(e.pointerId); } catch (_) {} };
+  b.addEventListener('pointerdown', set(true));
+  b.addEventListener('pointerup', set(false));
+  b.addEventListener('pointercancel', set(false));
+  b.addEventListener('lostpointercapture', () => { input.uiIr[i] = false; });
+});
+let dragging = false;
+slider.addEventListener('pointerdown', () => { dragging = true; });
+addEventListener('pointerup', () => { dragging = false; });
+slider.addEventListener('input', () => input.setLevel(slider.value / 100));
+
+function updateDebug() {
+  if (!dbg.classList.contains('open')) return;
+  irButtons.forEach((b, i) => b.classList.toggle('on', input.ir[i]));
+  irBits.textContent = input.ir.map(Number).join('');
+  const pct = Math.round(input.level * 100);
+  lvlOut.textContent = pct + '%';
+  if (!dragging) slider.value = pct;
+  serialLine.textContent = input.lastLine;
+}
+
 // ── activity → focus ──
 const lastAct = { aquarium: -99, gacha: -99 };
 let prevLevel = 0;
@@ -115,6 +157,7 @@ let lastSec = -1;
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;
   input.update(dt);
+  updateDebug();
 
   if (input.ir.some(Boolean)) lastAct.aquarium = t;
   const gachaFeed = feeds.find(f => f.live === 'gacha');

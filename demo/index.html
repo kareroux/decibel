@@ -64,6 +64,26 @@
   .osd.alert { bottom: 10px; left: 10px; color: var(--c-accent); display: none; letter-spacing: 0.2em; }
   .tile.big.moving .osd.alert { display: block; animation: blink 0.5s steps(1) infinite; }
   @keyframes blink { 50% { opacity: 0; } }
+
+  #dbgBtn { font: inherit; color: var(--c-dim); background: none; border: 1px solid var(--c-line); padding: 2px var(--s-2); cursor: pointer; letter-spacing: inherit; }
+  #dbgBtn:hover, #dbgBtn[aria-pressed="true"] { color: var(--c-ink); border-color: var(--c-dim); }
+  #debug {
+    position: fixed; right: 12px; bottom: 12px; z-index: 3; width: 280px;
+    background: rgba(7, 9, 15, 0.92); border: 1px solid var(--c-line); padding: var(--s-3);
+    display: none; flex-direction: column; gap: var(--s-3); letter-spacing: 0.05em; text-transform: uppercase;
+    user-select: none; -webkit-user-select: none; touch-action: none;
+  }
+  #debug.open { display: flex; }
+  #debug h4 { margin: 0 0 var(--s-2); font-size: 11px; color: var(--c-dim); font-weight: 400; display: flex; justify-content: space-between; }
+  #debug h4 b { color: var(--c-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .ir { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .ir button {
+    font: inherit; height: 52px; color: var(--c-dim); background: var(--c-surface); border: 1px solid var(--c-line); cursor: pointer;
+    touch-action: none;
+  }
+  .ir button.on { color: #1a1006; background: var(--c-accent); border-color: var(--c-accent); box-shadow: 0 0 12px var(--c-accent); }
+  #level { width: 100%; accent-color: var(--c-accent); height: 28px; margin: 0; }
+  #debug .line { font-size: 11px; color: var(--c-dim); text-transform: none; word-break: break-all; min-height: 1.3em; }
   @media (max-width: 700px) {
     header { gap: var(--s-2); font-size: 11px; }
     header .brand span { display: none; }
@@ -78,9 +98,23 @@
   <span class="brand">[제품명] <span>· CCTV 9CH</span></span>
   <span class="rec">● REC</span>
   <button id="link" type="button">LINK <i data-k="aquarium"></i><i data-k="gacha"></i></button>
+  <button id="dbgBtn" type="button" aria-pressed="false" aria-controls="debug">DEBUG</button>
   <span id="clock"></span>
 </header>
 <div id="wall"></div>
+<section id="debug" aria-label="debug">
+  <div>
+    <h4>CAM 03 어항 · IR <b id="irBits">0000</b></h4>
+    <div class="ir">
+      <button type="button" data-i="0">1</button><button type="button" data-i="1">2</button><button type="button" data-i="2">3</button><button type="button" data-i="3">4</button>
+    </div>
+  </div>
+  <div>
+    <h4>CAM 06 뽑기 · LEVEL <b id="lvlOut">0%</b></h4>
+    <input id="level" type="range" min="0" max="100" step="1" value="0">
+  </div>
+  <div class="line" id="serialLine"></div>
+</section>
 
 <script type="importmap">
 { "imports": {
@@ -88,6 +122,6 @@
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
 } }
 </script>
-<script type="module" src="js/main.js"></script>
+<script type="module" src="js/main.js?v=3"></script>
 </body>
 </html>

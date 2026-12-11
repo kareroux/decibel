@@ -1,8 +1,8 @@
 // Live feed 1: 어항. The fish follow the hand the lamp's 4 IR sensors see,
 // the same way they do on the lamp's LED panel (gather above the hand, scatter for 1.1 s when it leaves).
 import * as THREE from 'three';
-import * as X from './tex.js';
-import { room, mat, box, mesh, newScene, cctvCam } from './rooms.js';
+import * as X from './tex.js?v=3';
+import { room, mat, box, mesh, newScene, cctvCam } from './rooms.js?v=3';
 
 const PI = Math.PI;
 const TW = 1.2, TH = 0.62, TD = 0.45;            // tank outer size, m
@@ -71,7 +71,7 @@ export function createAquarium(ctx) {
     C.x, C.y - 0.02, C.z, { cast: false, receive: false });
   s.add(water);
   const glass = mesh(new THREE.BoxGeometry(TW, TH, TD),
-    new THREE.MeshPhysicalMaterial({ color: 0xcfe6ff, transparent: true, opacity: 0.08, roughness: 0.03, metalness: 0, envMapIntensity: 2.5, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: 0xcfe6ff, transparent: true, opacity: 0.035, depthWrite: false }),
     C.x, C.y, C.z, { cast: false, receive: false });
   s.add(glass);
 
@@ -127,21 +127,21 @@ export function createAquarium(ctx) {
 
   // hood + lights
   s.add(box(TW + 0.02, 0.04, TD + 0.02, frameM, C.x, C.y + TH / 2 + 0.03, C.z, { cast: false }));
-  const spot = new THREE.SpotLight(0xfff4e6, 9, 1.6, 1.15, 0.8, 1.5);
+  const spot = new THREE.SpotLight(0xfff4e6, 3.5, 1.6, 1.15, 0.8, 1.5);
   spot.position.set(C.x, C.y + TH / 2 - 0.02, C.z);
   spot.target.position.set(C.x, C.y - TH / 2, C.z);
   spot.castShadow = true; spot.shadow.mapSize.set(1024, 1024); spot.shadow.bias = -0.0005;
   s.add(spot, spot.target);
-  const spill = new THREE.PointLight(0x3a6cff, 2.6, 4.5, 2);
-  spill.position.set(C.x, C.y, C.z + 0.45); s.add(spill);
+  const spill = new THREE.PointLight(0x3a6cff, 1.6, 4.5, 2);
+  spill.position.set(C.x, 0.5, C.z + 0.8); s.add(spill);
   const warm = new THREE.PointLight(0xffb070, 0.9, 6, 2);
   warm.position.set(-2.2, 1.6, 1.2); s.add(warm);
   s.add(new THREE.HemisphereLight(0x22324a, 0x050505, 0.35));
 
   // fish
   const bodyG = fishBody(), tailG = fishTail(), finG = fishFin(), eyeG = new THREE.SphereGeometry(0.0045, 8, 6);
-  const bodyM = new THREE.MeshStandardMaterial({ color: 0xff8a30, roughness: 0.35, emissive: 0xff6a12, emissiveIntensity: 0.9 });
-  const finM = new THREE.MeshStandardMaterial({ color: 0xffa860, roughness: 0.4, emissive: 0xff7a24, emissiveIntensity: 0.8, transparent: true, opacity: 0.82, side: THREE.DoubleSide });
+  const bodyM = new THREE.MeshStandardMaterial({ color: 0xff6a10, roughness: 0.45, emissive: 0xff5500, emissiveIntensity: 0.28 });
+  const finM = new THREE.MeshStandardMaterial({ color: 0xff8a30, roughness: 0.5, emissive: 0xff6a10, emissiveIntensity: 0.25, transparent: true, opacity: 0.82, side: THREE.DoubleSide });
   const eyeM = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.1 });
   const fishes = [];
   for (let i = 0; i < FISH; i++) {

@@ -15,6 +15,8 @@ export class Input {
     this.level = 0;
     this.links = { aquarium: false, gacha: false };
     this.keyIr = [false, false, false, false];
+    this.uiIr = [false, false, false, false];
+    this.lastLine = '';
     this.serialIr = [false, false, false, false];
     this.keyDir = 0;
     this.serialDir = 0;
@@ -39,7 +41,7 @@ export class Input {
   get serialSupported() { return 'serial' in navigator; }
 
   update(dt) {
-    for (let i = 0; i < 4; i++) this.ir[i] = this.keyIr[i] || this.serialIr[i];
+    for (let i = 0; i < 4; i++) this.ir[i] = this.keyIr[i] || this.serialIr[i] || this.uiIr[i];
     const dir = this.keyDir || this.serialDir;
     if (dir) {
       this.level = Math.min(1, Math.max(0, this.level + dir * dt * 0.28));
@@ -48,7 +50,14 @@ export class Input {
     }
   }
 
+  // debug panel slider: sets the level directly, like turning the machine by hand
+  setLevel(v) {
+    this.level = Math.min(1, Math.max(0, v));
+    this.serialLevel = null;
+  }
+
   parse(line) {
+    if (line) this.lastLine = line;
     let m;
     if ((m = line.match(/(?:sensors|^F)\s*([01]{4})/))) {
       [...m[1]].forEach((c, i) => { this.serialIr[i] = c === '1'; });
